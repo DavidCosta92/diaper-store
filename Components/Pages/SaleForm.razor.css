@@ -173,34 +173,3 @@
 .save-btn {
     width: 30%;
 }
-
-/* Mercado Pago checkbox: bigger and blue. */
-.mp-check-group {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.mp-check {
-    width: 1.5em;
-    height: 1.5em;
-    margin-top: 0;
-    cursor: pointer;
-    border-color: #009ee3;
-}
-
-.mp-check:checked {
-    background-color: #009ee3;
-    border-color: #009ee3;
-}
-
-.mp-check:focus {
-    border-color: #009ee3;
-    box-shadow: 0 0 0 0.2rem rgba(0, 158, 227, 0.35);
-}
-
-.mp-check-label {
-    font-size: 1.05rem;
-    color: #0077ad;
-    cursor: pointer;
-}

@@ -1,0 +1,48 @@
+@using panialera.Models
+
+@* Confirmation after saving a sale: saving is so quick that, without it, the person selling
+   cannot tell it happened. It stays until "Aceptar" is pressed (a click elsewhere or a key
+   does not close it). The button takes the focus, so Enter or Space also press it. *@
+@if (Sale != null)
+{
+    <div class="sale-saved-overlay" role="alertdialog" aria-modal="true" aria-labelledby="sale-saved-title">
+        <div class="sale-saved-card">
+            <div class="sale-saved-check" aria-hidden="true">✓</div>
+            <h5 id="sale-saved-title" class="sale-saved-title">Venta guardada</h5>
+            <p class="sale-saved-detail mb-3">
+                Venta #@Sale.Id · $@Total.ToString("F2") ·
+                @(Sale.Items.FirstOrDefault()?.PaymentType == PaymentType.MercadoPago ? "Mercado Pago" : "Efectivo")
+            </p>
+            <button type="button" class="btn btn-primary sale-saved-ok" @ref="okRef" @onclick="CloseAsync">Aceptar</button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Sale? Sale { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private ElementReference okRef;
+    private Sale? focusedFor;
+
+    private decimal Total => Sale == null ? 0 : Sale.Items.Sum(i => i.SalePrice * i.Quantity) - Sale.DiscountAmount;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Sale != null && !ReferenceEquals(Sale, focusedFor))
+        {
+            focusedFor = Sale;
+            try { await okRef.FocusAsync(); } catch { /* the dialog closed meanwhile */ }
+        }
+        else if (Sale == null)
+        {
+            focusedFor = null;
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (Sale != null)
+            await OnClose.InvokeAsync();
+    }
+}

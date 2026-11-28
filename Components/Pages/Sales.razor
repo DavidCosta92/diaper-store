@@ -113,9 +113,14 @@
                                     <td>
                                         @if (!sale.Voided)
                                         {
-                                            <button class="btn btn-sm btn-danger" @onclick="() => VoidSale(sale.Id)">
-                                                Anular
-                                            </button>
+                                            <span class="d-inline-flex align-items-center gap-1">
+                                                <span class="sale-edit-btn">
+                                                    <EditButton OnClick="() => editing = sale" />
+                                                </span>
+                                                <button class="btn btn-sm btn-danger" @onclick="() => VoidSale(sale.Id)">
+                                                    Anular
+                                                </button>
+                                            </span>
                                         }
                                     </td>
                                 </tr>
@@ -195,6 +200,9 @@
     </div>
 </div>
 
+<SaleSavedDialog Sale="savedSale" OnClose="() => savedSale = null" />
+<SaleEditDialog Sale="editing" OnClose="OnEditClosed" />
+
 @code {
     private static readonly CultureInfo EsCulture = CultureInfo.GetCultureInfo("es-AR");
 
@@ -238,9 +246,21 @@
         productsById = (await ProductService.GetAllAsync()).ToDictionary(p => p.Id);
     }
 
+    // "Venta guardada" after a sale is saved here; the one being edited, if any.
+    private Sale? savedSale;
+    private Sale? editing;
+
     private async Task OnSaleCreated(Sale sale)
     {
         await LoadSales();
+        savedSale = sale;
+    }
+
+    private async Task OnEditClosed(bool saved)
+    {
+        editing = null;
+        if (saved)
+            await LoadSales();
     }
 
     private void ToggleDetails(int saleId)

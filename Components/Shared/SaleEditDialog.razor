@@ -1,0 +1,143 @@
+@using panialera.Models
+@using panialera.Services
+@inject SaleService SaleService
+@inject CustomerService CustomerService
+@inject UnsavedGuard Guard
+@implements IDisposable
+
+@* Edits a saved sale: only its payment type and customer. Anything else is fixed by voiding
+   the sale and registering it again (§8.5). *@
+<Modal IsOpen="Sale != null" Title="@($"Editar venta #{Sale?.Id}")" ShowFooter="false" OnClose="RequestClose">
+    @if (Sale != null)
+    {
+        <p class="text-muted sale-edit-summary">
+            @Sale.Date.ToString("dd/MM/yyyy HH:mm") ·
+            @(Sale.Items.Count == 1 ? Sale.Items[0].ProductName : $"{Sale.Items.Count} ítems") ·
+            $@((Sale.Items.Sum(i => i.SalePrice * i.Quantity) - Sale.DiscountAmount).ToString("F2"))
+        </p>
+
+        <div class="form-check mp-check-group mb-3">
+            <input class="form-check-input mp-check" type="checkbox" id="edit-mercado-pago" @bind="isMercadoPago" />
+            <label class="form-check-label mp-check-label" for="edit-mercado-pago">Mercado Pago</label>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Cliente (opcional)</label>
+            <CustomerSelector @bind-Selected="customer" />
+        </div>
+
+        <p class="small text-muted mb-3">
+            Solo se cambian el medio de pago y el cliente. Para corregir productos, cantidades,
+            precios, descuento o fecha, anulá la venta y cargala de nuevo.
+        </p>
+
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <div class="alert alert-danger" role="alert">@error</div>
+        }
+
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-secondary" @onclick="ForceClose">Cancelar</button>
+            <button type="button" class="btn btn-primary sale-edit-save" disabled="@(!IsDirty || saving)" @onclick="SaveClick">Guardar</button>
+        </div>
+    }
+</Modal>
+
+@code {
+    [Parameter] public Sale? Sale { get; set; }
+
+    // Closed: saved = true when something was changed and saved.
+    [Parameter] public EventCallback<bool> OnClose { get; set; }
+
+    private Sale? loaded;
+    private Customer? originalCustomer;
+    private bool isMercadoPago;
+    private Customer? customer;
+    private string? error;
+    private bool saving;
+    private IDisposable? guardReg;
+
+    private bool OriginalMercadoPago => Sale?.Items.FirstOrDefault()?.PaymentType == PaymentType.MercadoPago;
+
+    public bool IsDirty => Sale != null
+        && (isMercadoPago != OriginalMercadoPago || customer?.Id != Sale.CustomerId);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(Sale, loaded))
+            return;
+        loaded = Sale;
+        error = null;
+        guardReg?.Dispose();
+        guardReg = null;
+        if (Sale == null)
+            return;
+
+        originalCustomer = Sale.Customer
+            ?? (Sale.CustomerId.HasValue ? await CustomerService.GetByIdAsync(Sale.CustomerId.Value) : null);
+        Reset();
+        // On top of the sale form: the "unsaved changes" dialog asks about this one first.
+        guardReg = Guard.Register(() => IsDirty, SaveAsync, Reset);
+    }
+
+    private async Task SaveClick() => await SaveAsync();
+
+    private async Task<bool> SaveAsync()
+    {
+        if (Sale == null)
+            return true;
+        saving = true;
+        error = null;
+        try
+        {
+            var changed = await SaleService.UpdateDetailsAsync(Sale.Id,
+                isMercadoPago ? PaymentType.MercadoPago : PaymentType.Cash, customer?.Id);
+            await CloseAsync(changed);
+            return true;
+        }
+        catch (InvalidOperationException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "Error al editar la venta");
+            error = $"Error al editar la venta: {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    // Back to what the sale has (the "unsaved changes" dialog's "No guardar").
+    private void Reset()
+    {
+        isMercadoPago = OriginalMercadoPago;
+        customer = originalCustomer;
+    }
+
+    // X / click outside / Escape: with changes, ask first. If the answer was "Guardar", the
+    // save already closed the dialog.
+    private async Task RequestClose()
+    {
+        if (!await Guard.TryLeaveAsync())
+            return;
+        if (guardReg != null)
+            await CloseAsync(false);
+    }
+
+    // The explicit "Cancelar": close without asking.
+    private Task ForceClose() => CloseAsync(false);
+
+    private async Task CloseAsync(bool saved)
+    {
+        guardReg?.Dispose();
+        guardReg = null;
+        await OnClose.InvokeAsync(saved);
+    }
+
+    public void Dispose() => guardReg?.Dispose();
+}

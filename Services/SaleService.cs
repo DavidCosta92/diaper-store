@@ -227,6 +227,55 @@ public class SaleService(IDbContextFactory<PanialContext> factory, ProductServic
         }
     }
 
+    // Changes the payment type and the customer of a saved sale. They are the only things a
+    // sale lets you edit: anything else is fixed by voiding it and registering it again.
+    // Returns false when nothing changed (no audit entry then).
+    public async Task<bool> UpdateDetailsAsync(int id, PaymentType paymentType, int? customerId)
+    {
+        await using var db = _factory.CreateDbContext();
+        var sale = await db.Sales
+            .Include(s => s.Items)
+            .FirstOrDefaultAsync(s => s.Id == id)
+            ?? throw new InvalidOperationException($"La venta #{id} ya no existe.");
+        if (sale.Voided)
+            throw new InvalidOperationException($"La venta #{id} está anulada: no se puede editar.");
+
+        var changes = new List<string>();
+
+        var oldPayment = sale.Items.FirstOrDefault()?.PaymentType ?? PaymentType.Cash;
+        if (sale.Items.Any(i => i.PaymentType != paymentType))
+        {
+            // A sale has a single payment type, stored on each item.
+            foreach (var item in sale.Items)
+                item.PaymentType = paymentType;
+            changes.Add($"Pago: {PaymentName(oldPayment)} → {PaymentName(paymentType)}");
+        }
+
+        if (sale.CustomerId != customerId)
+        {
+            var newName = customerId.HasValue
+                ? (await db.Customers.FindAsync(customerId.Value))?.Name
+                  ?? throw new InvalidOperationException("El cliente elegido ya no existe.")
+                : "sin cliente";
+            var oldName = sale.CustomerId.HasValue
+                ? (await db.Customers.FindAsync(sale.CustomerId.Value))?.Name ?? $"#{sale.CustomerId}"
+                : "sin cliente";
+            sale.CustomerId = customerId;
+            changes.Add($"Cliente: {oldName} → {newName}");
+        }
+
+        if (changes.Count == 0)
+            return false;
+
+        db.AuditLogs.Add(audit.Entry(AuditCategory.Sales, "Editar",
+            $"Se editó la venta #{sale.Id}", string.Join("\n", changes), AuditEntity.Sale, sale.Id));
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    private static string PaymentName(PaymentType type) =>
+        type == PaymentType.MercadoPago ? "Mercado Pago" : "Efectivo";
+
     public async Task<bool> ValidateStockAsync(int productId, int quantity)
     {
         var product = await _productService.GetByIdAsync(productId);

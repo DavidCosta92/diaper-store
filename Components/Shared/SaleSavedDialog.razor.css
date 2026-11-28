@@ -1,0 +1,47 @@
+.sale-saved-overlay {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(0, 0, 0, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1150;
+}
+
+.sale-saved-card {
+    background-color: #fff;
+    border-radius: 12px;
+    border-top: 6px solid var(--carinitos-pink);
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+    padding: 24px 32px;
+    width: 340px;
+    max-width: 90vw;
+    text-align: center;
+}
+
+.sale-saved-check {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 12px;
+    border-radius: 50%;
+    background-color: var(--carinitos-teal);
+    color: #fff;
+    font-size: 2rem;
+    line-height: 56px;
+    font-weight: 700;
+}
+
+.sale-saved-title {
+    margin: 0 0 6px;
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--carinitos-pink-dark);
+}
+
+.sale-saved-detail {
+    color: #555;
+}
+
+.sale-saved-ok {
+    min-width: 120px;
+}
