@@ -25,11 +25,11 @@
                    (same as the sale's product search). *@
                 <input type="text" class="form-control" placeholder="Buscar cliente por nombre o teléfono..."
                        @bind="search" @bind:event="oninput" @bind:after="Open"
-                       @onfocus="Open" @onblur="Close" @onkeydown="KeyDown" />
+                       @onfocus="FocusedAsync" @onblur="Close" @onkeydown="KeyDown" />
                 @if (open && !string.IsNullOrWhiteSpace(search))
                 {
                     var matches = Filtered;
-                    <div class="search-results-floating" @onmouseenter="MouseEntered" @onmouseleave="MouseLeft">
+                    <div class="search-results-floating @(DropUp ? "drop-up" : "")" @onmouseenter="MouseEntered" @onmouseleave="MouseLeft">
                         @if (matches.Count == 0)
                         {
                             <p class="text-muted mb-0 p-2">Sin resultados. Podés crear uno nuevo.</p>
@@ -72,6 +72,10 @@
     [Parameter]
     public EventCallback<Customer?> SelectedChanged { get; set; }
 
+    // Opens the results above the box (for the sticky note, which sits at the bottom of the screen).
+    [Parameter]
+    public bool DropUp { get; set; }
+
     private List<Customer> customers = new();
     private string search = string.Empty;
     private bool open;
@@ -91,6 +95,21 @@
 
     private bool focused;
     private bool mouseOverList;
+
+    // On entering the box the list is read again: a selector that stays open for long (the
+    // sticky note) also finds the customers created meanwhile.
+    private async Task FocusedAsync()
+    {
+        Open();
+        try
+        {
+            customers = await CustomerService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "Selector de clientes: actualizar la lista");
+        }
+    }
 
     private void Open()
     {

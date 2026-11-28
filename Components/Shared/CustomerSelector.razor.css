@@ -18,6 +18,14 @@
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
 }
 
+.search-results-floating.drop-up {
+    top: auto;
+    bottom: 100%;
+    margin-top: 0;
+    margin-bottom: 2px;
+    max-height: 200px;
+}
+
 .search-results-floating table {
     font-size: 0.85rem;
 }

@@ -1,0 +1,329 @@
+@implements IAsyncDisposable
+@inject TodoService TodoService
+@inject IJSRuntime JS
+
+@* Sticky note with the pending items, on top of every screen. It is part of the same window and
+   never takes the focus by itself: what has the focus decides where the user types. Bright when
+   the focus is inside, see-through when open with the focus on the page (CSS :focus-within).
+   It starts folded, in the top-right corner. F2 jumps between the page and the note; Escape goes
+   back to the page and folds it (wwwroot/todo-note.js, which also moves and resizes it). It does
+   not take part in the "unsaved changes" guard: what is typed here stays when changing screens. *@
+<div class="todo-note @(expanded ? "expanded" : "collapsed")" @ref="root" tabindex="-1"
+     role="complementary" aria-label="Pendientes">
+    <div class="todo-note-header" title="Arrastrá para moverla">
+        <span class="todo-note-grip" aria-hidden="true">⠿</span>
+        <button type="button" class="todo-note-toggle" @onclick="ToggleAsync"
+                title="@(expanded ? "Plegar (Esc)" : "Abrir (F2)")" aria-expanded="@(expanded ? "true" : "false")">
+            📌 Pendientes <span class="todo-note-count">@open.Count</span>
+        </button>
+        @if (expanded)
+        {
+            <a href="todos" class="todo-note-all">Ver todos</a>
+            <button type="button" class="todo-note-fold" title="Plegar (Esc)" @onclick="CollapseAsync">▾</button>
+        }
+    </div>
+
+    @if (expanded)
+    {
+        <div class="todo-note-list">
+            @if (open.Count == 0)
+            {
+                <p class="todo-note-empty">No hay pendientes.</p>
+            }
+            @foreach (var t in open)
+            {
+                <div class="todo-note-item prio-@PriorityClass(t.Priority)" @key="t.Id">
+                    <button type="button" class="todo-note-done" title="Marcar como hecho"
+                            @onclick="() => CompleteAsync(t)">✓</button>
+                    <div class="todo-note-text">
+                        <div class="todo-note-title">@t.Title</div>
+                        @if (!string.IsNullOrWhiteSpace(t.Description))
+                        {
+                            <div class="todo-note-desc" title="@t.Description">@t.Description</div>
+                        }
+                        <div class="todo-note-meta">
+                            <span>@t.Priority.DisplayName()</span>
+                            @if (t.Customer != null)
+                            {
+                                <span>· @t.Customer.Name</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        @if (lastDone != null)
+        {
+            <div class="todo-note-undo">
+                <span>Hecho: @lastDone.Title</span>
+                <button type="button" class="btn btn-link btn-sm p-0" @onclick="UndoAsync">Deshacer</button>
+            </div>
+        }
+
+        <div class="todo-note-add">
+            @* First line: the title; next lines (Shift+Enter): the description. Enter adds. *@
+            <textarea class="form-control form-control-sm todo-note-input" rows="2" maxlength="1000"
+                      placeholder="Nuevo pendiente… (Shift+Enter: otra línea, va a la descripción)"
+                      @ref="titleRef" @bind="title" @bind:event="oninput"
+                      @onkeydown="TitleKeyDownAsync"></textarea>
+            <div class="todo-note-add-row">
+                <select class="form-select form-select-sm todo-note-priority" title="Prioridad" @bind="priority">
+                    <option value="@Priority.High">Alta</option>
+                    <option value="@Priority.Medium">Media</option>
+                    <option value="@Priority.Low">Baja</option>
+                </select>
+                <button type="button" class="btn btn-sm btn-success todo-note-add-btn"
+                        disabled="@(busy || string.IsNullOrWhiteSpace(title))" @onclick="AddAsync">Agregar</button>
+            </div>
+            <CustomerSelector @bind-Selected="customer" DropUp="true" />
+            @if (!string.IsNullOrEmpty(error))
+            {
+                <div class="todo-note-error" role="alert">@error</div>
+            }
+        </div>
+
+        @* Edges to resize it (wwwroot/todo-note.js). *@
+        <div class="todo-note-resize edge-l" data-edge="l" aria-hidden="true"></div>
+        <div class="todo-note-resize edge-r" data-edge="r" aria-hidden="true"></div>
+        <div class="todo-note-resize edge-b" data-edge="b" aria-hidden="true"></div>
+        <div class="todo-note-resize edge-bl" data-edge="bl" aria-hidden="true"></div>
+        <div class="todo-note-resize edge-br" data-edge="br" aria-hidden="true" title="Arrastrá para cambiar el tamaño"></div>
+    }
+</div>
+
+@code {
+    private ElementReference root;
+    private ElementReference titleRef;
+    private DotNetObjectReference<TodoNote>? self;
+
+    private List<TodoItem> open = new();
+    private bool expanded;
+    private bool focusTitle;
+    private bool? placedFor; // the open / folded size the note was last kept inside the window for
+    private bool busy;
+    private string? error;
+
+    private string title = string.Empty;
+    private Priority priority = Priority.Medium;
+    private Customer? customer;
+    private TodoItem? lastDone;
+
+    protected override async Task OnInitializedAsync()
+    {
+        TodoService.Changed += OnTodosChanged;
+        await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                self = DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("todoNote.init", root, self);
+            }
+            catch (Exception ex)
+            {
+                ErrorHub.Report(ex, "Nota de pendientes: iniciar");
+            }
+        }
+
+        // Opening or folding changes its size: it must stay inside the window.
+        if (placedFor != expanded)
+        {
+            placedFor = expanded;
+            try { await JS.InvokeVoidAsync("todoNote.place"); } catch { /* JS not ready */ }
+        }
+
+        // Only when the user asked for it (click on the note or F2), never on its own.
+        if (focusTitle && expanded)
+        {
+            focusTitle = false;
+            try { await titleRef.FocusAsync(); } catch { /* the box is not there anymore */ }
+        }
+    }
+
+    private static string PriorityClass(Priority p) => p switch
+    {
+        Priority.High => "high",
+        Priority.Medium => "medium",
+        _ => "low"
+    };
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            open = await TodoService.GetOpenAsync();
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "Nota de pendientes: cargar");
+            error = "No se pudieron leer los pendientes.";
+        }
+    }
+
+    // Something changed in Pendientes (here, on the Pendientes page or the startup cleanup).
+    private void OnTodosChanged() => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task ToggleAsync()
+    {
+        if (expanded)
+            await CollapseAsync();
+        else
+            await ExpandAsync();
+    }
+
+    private Task ExpandAsync()
+    {
+        expanded = true;
+        focusTitle = true;
+        return Task.CompletedTask;
+    }
+
+    // Folding gives the focus back to the page, to keep typing where the user was.
+    private async Task CollapseAsync()
+    {
+        if (!expanded)
+            return;
+        try { await JS.InvokeVoidAsync("todoNote.returnFocus"); } catch { /* JS not ready */ }
+        Fold();
+    }
+
+    private void Fold()
+    {
+        expanded = false;
+        lastDone = null;
+    }
+
+    [JSInvokable]
+    public Task OpenFromKeyboard() => InvokeAsync(async () =>
+    {
+        await ExpandAsync();
+        StateHasChanged();
+    });
+
+    [JSInvokable]
+    public Task Collapse() => InvokeAsync(async () =>
+    {
+        await CollapseAsync();
+        StateHasChanged();
+    });
+
+    private async Task TitleKeyDownAsync(KeyboardEventArgs e)
+    {
+        // Enter alone adds (the new line is stopped in todo-note.js); Shift+Enter is a new line.
+        if (e.Key == "Enter" && !e.ShiftKey)
+            await AddAsync();
+    }
+
+    private async Task AddAsync()
+    {
+        if (busy)
+            return;
+        error = null;
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            error = "Escribí el pendiente.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var (todoTitle, description) = SplitText(title);
+            var todo = new TodoItem { Title = todoTitle, Description = description, Priority = priority, CustomerId = customer?.Id };
+            var (ok, err) = await TodoService.AddAsync(todo);
+            if (!ok)
+            {
+                error = err ?? "No se pudo agregar.";
+                return;
+            }
+            title = string.Empty;
+            priority = Priority.Medium;
+            customer = null;
+            lastDone = null;
+            await LoadAsync();
+            focusTitle = true; // ready for the next one
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "Nota de pendientes: agregar");
+            error = "No se pudo agregar el pendiente.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    // The first line with text is the title; the rest, the description.
+    public static (string Title, string? Description) SplitText(string text)
+    {
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var first = Array.FindIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+        if (first < 0)
+            return (string.Empty, null);
+        var rest = string.Join("\n", lines.Skip(first + 1)).Trim();
+        return (lines[first].Trim(), rest.Length == 0 ? null : rest);
+    }
+
+    private async Task CompleteAsync(TodoItem t)
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            await TodoService.SetCompletedAsync(t.Id, true);
+            lastDone = t;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "Nota de pendientes: marcar como hecho");
+            error = "No se pudo marcar como hecho.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task UndoAsync()
+    {
+        if (busy || lastDone == null)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            await TodoService.SetCompletedAsync(lastDone.Id, false);
+            lastDone = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "Nota de pendientes: deshacer");
+            error = "No se pudo deshacer.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        TodoService.Changed -= OnTodosChanged;
+        try { await JS.InvokeVoidAsync("todoNote.dispose"); } catch { /* the page is closing */ }
+        self?.Dispose();
+    }
+}
