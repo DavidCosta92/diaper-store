@@ -8,6 +8,8 @@
 @inject NavigationManager Nav
 @inject UnsavedGuard Guard
 @inject AuthService AuthService
+@inject SimpleMode Mode
+@inject IJSRuntime JS
 
 <div class="page">
     <div class="sidebar">
@@ -18,6 +20,13 @@
         <div class="top-row px-4">
             <AuthorizeView>
                 <Authorized>
+                    @* Anyone turns simple mode on or off; this PC remembers it. *@
+                    <div class="form-check form-switch simple-mode-switch @(Mode.IsOn ? "on" : "")"
+                         title="Muestra solo Productos, Ventas, Clientes y Distribuidor, con menos columnas y botones">
+                        <input class="form-check-input" type="checkbox" role="switch" id="simple-mode"
+                               checked="@Mode.IsOn" @onchange="ToggleSimpleMode" />
+                        <label class="form-check-label" for="simple-mode">Modo simple</label>
+                    </div>
                     <a href="account" class="user-link">@context.User.Identity!.Name</a>
                     <button class="btn btn-link logout-link" @onclick="Logout">Salir</button>
                 </Authorized>
@@ -63,6 +72,17 @@
 <ToastHost />
 <ImageViewerHost />
 
+@* Pending items always at hand, on every screen (only with a logged-in user). Hidden in simple
+   mode, together with its F2 shortcut. *@
+@if (!Mode.IsOn)
+{
+    <AuthorizeView>
+        <Authorized>
+            <TodoNote />
+        </Authorized>
+    </AuthorizeView>
+}
+
 @code {
     private LoggingErrorBoundary? errorBoundary;
     private IDisposable? navGuardReg;
@@ -70,8 +90,32 @@
     protected override void OnInitialized()
     {
         Nav.LocationChanged += OnLocationChanged;
+        Mode.Changed += OnModeChanged;
         // Navigation interceptor: if a form has unsaved changes, ask first.
         navGuardReg = Nav.RegisterLocationChangingHandler(OnLocationChanging);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        await Mode.LoadAsync(JS); // raises Changed if this PC was left in simple mode
+        KeepToSimplePages();
+    }
+
+    private Task ToggleSimpleMode(ChangeEventArgs e) => Mode.SetAsync(JS, e.Value is true);
+
+    private void OnModeChanged() => _ = InvokeAsync(() =>
+    {
+        KeepToSimplePages();
+        StateHasChanged();
+    });
+
+    // In simple mode the start and the hidden pages go to Ventas.
+    private void KeepToSimplePages()
+    {
+        if (Mode.IsOn && !SimpleMode.Allows(Nav.ToBaseRelativePath(Nav.Uri)))
+            Nav.NavigateTo(SimpleMode.Start, replace: true);
     }
 
     private async ValueTask OnLocationChanging(LocationChangingContext context)
@@ -90,6 +134,7 @@
     {
         // Reset the ErrorBoundary on navigation so the old error is not shown anymore.
         errorBoundary?.Recover();
+        KeepToSimplePages();
     }
 
     private void RecoverFromError()
@@ -107,6 +152,7 @@
     public void Dispose()
     {
         Nav.LocationChanged -= OnLocationChanged;
+        Mode.Changed -= OnModeChanged;
         navGuardReg?.Dispose();
     }
 }

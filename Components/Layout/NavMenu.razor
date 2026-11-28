@@ -1,30 +1,39 @@
-﻿<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">Cariñitos</a>
+﻿@implements IDisposable
+@inject SimpleMode Mode
+
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid justify-content-start">
+        @* In simple mode the start is Ventas, so the name goes there and Home is not shown. *@
+        <a class="navbar-brand" href="@(Mode.IsOn ? SimpleMode.Start : "")">Cariñitos</a>
+        @if (!Mode.IsOn)
+        {
+            @* Home lives next to the name, so the menu below is one item shorter. *@
+            <NavLink class="nav-home" href="" Match="NavLinkMatch.All" title="Inicio" aria-label="Inicio">
+                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span>
+            </NavLink>
+        }
     </div>
 </div>
 
 <input type="checkbox" title="Navigation menu" class="navbar-toggler" />
 
 <div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+    @* Simple mode only keeps Productos, Distribuidor, Ventas and Clientes. *@
     <nav class="nav flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
-            </NavLink>
-        </div>
-
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="products">
                 <span class="bi bi-box-seam-nav-menu" aria-hidden="true"></span> Productos
             </NavLink>
         </div>
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="stock-counts">
-                <span class="bi bi-clipboard-check-nav-menu" aria-hidden="true"></span> Arqueo
-            </NavLink>
-        </div>
+        @if (!Mode.IsOn)
+        {
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="stock-counts">
+                    <span class="bi bi-clipboard-check-nav-menu" aria-hidden="true"></span> Arqueo
+                </NavLink>
+            </div>
+        }
 
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="distributor">
@@ -38,11 +47,14 @@
             </NavLink>
         </div>
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="expenses">
-                <span class="bi bi-wallet-nav-menu" aria-hidden="true"></span> Egresos
-            </NavLink>
-        </div>
+        @if (!Mode.IsOn)
+        {
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="expenses">
+                    <span class="bi bi-wallet-nav-menu" aria-hidden="true"></span> Egresos
+                </NavLink>
+            </div>
+        }
 
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="customers">
@@ -50,30 +62,51 @@
             </NavLink>
         </div>
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="todos">
-                <span class="bi bi-list-check-nav-menu" aria-hidden="true"></span> Pendientes
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="reports">
-                <span class="bi bi-graph-up-nav-menu" aria-hidden="true"></span> Reportes
-            </NavLink>
-        </div>
-
-        <AuthorizeView Roles="Admin">
+        @if (!Mode.IsOn)
+        {
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="users">
-                    <span class="bi bi-person-plus-nav-menu" aria-hidden="true"></span> Usuarios
+                <NavLink class="nav-link" href="todos">
+                    <span class="bi bi-list-check-nav-menu" aria-hidden="true"></span> Pendientes
                 </NavLink>
             </div>
+
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="audit">
-                    <span class="bi bi-journal-text-nav-menu" aria-hidden="true"></span> Auditoría
+                <NavLink class="nav-link" href="reports">
+                    <span class="bi bi-graph-up-nav-menu" aria-hidden="true"></span> Reportes
                 </NavLink>
             </div>
-        </AuthorizeView>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="insights">
+                    <span class="bi bi-lightbulb-nav-menu" aria-hidden="true"></span> Insights
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="errors">
+                    <span class="bi bi-exclamation-triangle-nav-menu" aria-hidden="true"></span> Errores
+                </NavLink>
+            </div>
+            <AuthorizeView Roles="Admin">
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="users">
+                        <span class="bi bi-person-plus-nav-menu" aria-hidden="true"></span> Usuarios
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="audit">
+                        <span class="bi bi-journal-text-nav-menu" aria-hidden="true"></span> Auditoría
+                    </NavLink>
+                </div>
+            </AuthorizeView>
+        }
     </nav>
 </div>
 
+@code {
+    protected override void OnInitialized() => Mode.Changed += OnModeChanged;
+
+    private void OnModeChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Mode.Changed -= OnModeChanged;
+}

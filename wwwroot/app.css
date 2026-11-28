@@ -13,6 +13,68 @@ html, body {
     font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
 }
 
+/* Scrollbars in the brand colors, everywhere (WebView2 is Chromium). Rounded pink bar on a
+   very light pink track, with an arrow at each end (some users scroll with them); the menu
+   has its own white one (NavMenu.razor.css). */
+::-webkit-scrollbar {
+    width: 14px;
+    height: 14px;
+}
+
+::-webkit-scrollbar-track {
+    background-color: #fbeef4;
+}
+
+::-webkit-scrollbar-thumb {
+    background-color: var(--carinitos-pink);
+    border: 3px solid transparent;
+    border-radius: 10px;
+    background-clip: padding-box;
+}
+
+    ::-webkit-scrollbar-thumb:hover {
+        background-color: var(--carinitos-pink-dark);
+    }
+
+::-webkit-scrollbar-corner {
+    background-color: transparent;
+}
+
+/* One arrow at each end. Only the single buttons are sized, so no double arrows appear. */
+::-webkit-scrollbar-button:single-button {
+    display: block;
+    width: 14px;
+    height: 14px;
+    background-color: #fbeef4;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 10px 10px;
+}
+
+    ::-webkit-scrollbar-button:single-button:hover {
+        background-color: #f6d9e6;
+    }
+
+    ::-webkit-scrollbar-button:single-button:active {
+        background-color: #f0c3d7;
+    }
+
+::-webkit-scrollbar-button:single-button:vertical:decrement {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 7 5 2.5 9 7z' fill='%23d75990'/%3E%3C/svg%3E");
+}
+
+::-webkit-scrollbar-button:single-button:vertical:increment {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 3 5 7.5 9 3z' fill='%23d75990'/%3E%3C/svg%3E");
+}
+
+::-webkit-scrollbar-button:single-button:horizontal:decrement {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M7 1 2.5 5 7 9z' fill='%23d75990'/%3E%3C/svg%3E");
+}
+
+::-webkit-scrollbar-button:single-button:horizontal:increment {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3 1 7.5 5 3 9z' fill='%23d75990'/%3E%3C/svg%3E");
+}
+
 a, .btn-link {
     color: var(--carinitos-teal-dark);
 }
@@ -129,6 +191,37 @@ h1:focus {
 }
 
 /* Payment method badges: the same color across the app (Sales, Expenses, Reports). */
+/* Mercado Pago checkbox: bigger and blue (new sale and edit sale). */
+.mp-check-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.mp-check {
+    width: 1.5em;
+    height: 1.5em;
+    margin-top: 0;
+    cursor: pointer;
+    border-color: #009ee3;
+}
+
+.mp-check:checked {
+    background-color: #009ee3;
+    border-color: #009ee3;
+}
+
+.mp-check:focus {
+    border-color: #009ee3;
+    box-shadow: 0 0 0 0.2rem rgba(0, 158, 227, 0.35);
+}
+
+.mp-check-label {
+    font-size: 1.05rem;
+    color: #0077ad;
+    cursor: pointer;
+}
+
 .badge-cash {
     background-color: var(--carinitos-teal) !important;
     color: #fff;
@@ -265,4 +358,47 @@ td.thumb-cell { width: 1%; padding-top: 4px; padding-bottom: 4px; vertical-align
 
 .whatsapp-icon {
     vertical-align: -3px;
+}
+
+/* --- Error log screen --- */
+.errors-whatsapp {
+    background-color: #25d366;
+    border-color: #25d366;
+}
+
+.errors-whatsapp:hover:not(:disabled) {
+    background-color: #1ebe5b;
+    border-color: #1ebe5b;
+}
+
+.errors-whatsapp .whatsapp-icon {
+    fill: #fff;
+}
+
+.error-row {
+    cursor: pointer;
+}
+
+.errors-detail {
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 0.78rem;
+    max-height: 320px;
+    overflow: auto;
+    margin: 0;
+}
+
+/* --- Product form: code lookup warnings --- */
+.not-mine-banner {
+    border: 2px solid #d39e00;
+    font-size: 1rem;
+}
+
+.not-mine-alert {
+    border-left: 6px solid #dc3545;
+    padding-left: 12px;
+}
+
+.suggested-price {
+    font-weight: 600;
 }

@@ -6,6 +6,7 @@
 @inject DistributorService DistributorService
 @inject UnsavedGuard Guard
 @inject IJSRuntime JS
+@inject SimpleMode Mode
 @implements IDisposable
 
 <div class="products-container">
@@ -26,14 +27,18 @@
                 <input type="text" class="form-control product-filter"
                        placeholder="Filtrar por código, nombre, categoría o descripción..."
                        @bind="searchTerm" @bind:event="oninput" />
-                <select class="form-select stock-filter" @bind="stockFilter">
-                    <option value="@StockFilter.All">Todo el stock</option>
-                    <option value="@StockFilter.OutOfStock">Sin stock (0)</option>
-                    <option value="@StockFilter.BelowMin">Bajo mínimo</option>
-                </select>
-                <button class="btn btn-outline-secondary reset-filters" @onclick="ResetFilters">
-                    Limpiar filtros
-                </button>
+                @* Simple mode keeps only the search box. *@
+                @if (!Mode.IsOn)
+                {
+                    <select class="form-select stock-filter" @bind="stockFilter">
+                        <option value="@StockFilter.All">Todo el stock</option>
+                        <option value="@StockFilter.OutOfStock">Sin stock (0)</option>
+                        <option value="@StockFilter.BelowMin">Bajo mínimo</option>
+                    </select>
+                    <button class="btn btn-outline-secondary reset-filters" @onclick="ResetFilters">
+                        Limpiar filtros
+                    </button>
+                }
             </div>
         </div>
         <SharePanel Selection="share" />
@@ -53,7 +58,10 @@
                     <thead>
                         <tr>
                             <th class="share-col" title="Elegir para compartir por WhatsApp"><WhatsAppIcon /></th>
-                            <th>ID</th>
+                            @if (!Mode.IsOn)
+                            {
+                                <th>ID</th>
+                            }
                             <th></th>
                             <th>Código</th>
                             <th>Nombre</th>
@@ -62,10 +70,16 @@
                             <th>Cantidad</th>
                             <th>Precio Compra</th>
                             <th>Precio Venta</th>
-                            <th>Stock Mín.</th>
-                            <th>Últ. actualización</th>
+                            @if (!Mode.IsOn)
+                            {
+                                <th>Stock Mín.</th>
+                                <th>Últ. actualización</th>
+                            }
                             <th>Acciones</th>
-                            <th class="text-center small text-muted" title="El código coincide con un producto del catálogo del distribuidor">Dist.</th>
+                            @if (!Mode.IsOn)
+                            {
+                                <th class="text-center small text-muted" title="El código coincide con un producto del catálogo del distribuidor">Dist.</th>
+                            }
                         </tr>
                     </thead>
                     <tbody>
@@ -86,7 +100,10 @@
                                             title="@(chosen ? "Ya está para compartir" : product.Stock <= 0 ? "Sin stock: no se puede compartir" : "Agregar para compartir por WhatsApp")"
                                             @onclick="() => share.TryAdd(ToShare(product))">@(chosen ? "✓" : "＋")</button>
                                 </td>
-                                <td>@product.Id</td>
+                                @if (!Mode.IsOn)
+                                {
+                                    <td>@product.Id</td>
+                                }
                                 <td class="thumb-cell">
                                     <ProductImage Src="@imageOf(product)" Height="40" Title="@product.Name" />
                                 </td>
@@ -97,34 +114,44 @@
                                 <td>@product.Stock</td>
                                 <td>$@product.PurchasePrice.ToString("F2")</td>
                                 <td>$@product.SalePrice.ToString("F2")</td>
-                                <td>@product.MinStock</td>
-                                <td>
-                                    @if (product.LastUpdatedAt.HasValue)
-                                    {
-                                        <span class="update-info">
-                                            @product.LastUpdatedAt.Value.ToString("dd/MM/yyyy HH:mm")
-                                            <br />
-                                            <small class="text-muted">@(product.LastUpdatedByUser?.Name ?? "—")</small>
-                                        </span>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-muted">—</span>
-                                    }
-                                </td>
+                                @if (!Mode.IsOn)
+                                {
+                                    <td>@product.MinStock</td>
+                                    <td>
+                                        @if (product.LastUpdatedAt.HasValue)
+                                        {
+                                            <span class="update-info">
+                                                @product.LastUpdatedAt.Value.ToString("dd/MM/yyyy HH:mm")
+                                                <br />
+                                                <small class="text-muted">@(product.LastUpdatedByUser?.Name ?? "—")</small>
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                }
                                 <td @ondblclick:stopPropagation="true">
                                     <div class="action-buttons">
                                         <EditButton OnClick="() => EditProduct(product)" />
-                                        <PriceButton OnClick="() => OpenPricesModal(product)" />
-                                        <DeleteButton OnClick="() => DeleteProduct(product.Id)" />
+                                        @* Simple mode: only edit (no price history, no delete). *@
+                                        @if (!Mode.IsOn)
+                                        {
+                                            <PriceButton OnClick="() => OpenPricesModal(product)" />
+                                            <DeleteButton OnClick="() => DeleteProduct(product.Id)" />
+                                        }
                                     </div>
                                 </td>
-                                <td class="text-center text-muted small">
-                                    @if (InDistributorCatalog(product))
-                                    {
-                                        <span title="Está en el catálogo del distribuidor">✓</span>
-                                    }
-                                </td>
+                                @if (!Mode.IsOn)
+                                {
+                                    <td class="text-center text-muted small">
+                                        @if (InDistributorCatalog(product))
+                                        {
+                                            <span title="Está en el catálogo del distribuidor">✓</span>
+                                        }
+                                    </td>
+                                }
                             </tr>
                         }
                     </tbody>
@@ -239,7 +266,8 @@
                     || (p.Code?.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ?? false)
                     || (p.Category?.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ?? false));
 
-            query = stockFilter switch
+            // Simple mode has no stock filter: it never hides products by stock.
+            query = (Mode.IsOn ? StockFilter.All : stockFilter) switch
             {
                 StockFilter.OutOfStock => query.Where(p => p.Stock == 0),
                 StockFilter.BelowMin => query.Where(p => p.Stock > 0 && p.Stock < p.MinStock),
@@ -287,6 +315,7 @@
         distributorCodes = await DistributorService.GetCodesAsync();
         await LoadProducts();
         AppNotices.SalesChanged += OnSalesChanged;
+        Mode.Changed += OnModeChanged;
 
         if (FromDistributor is int id && await DistributorService.GetByIdAsync(id) is { } d)
         {
@@ -330,7 +359,13 @@
         StateHasChanged();
     });
 
-    public void Dispose() => AppNotices.SalesChanged -= OnSalesChanged;
+    private void OnModeChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        AppNotices.SalesChanged -= OnSalesChanged;
+        Mode.Changed -= OnModeChanged;
+    }
 
     private async Task OnProductAdded(Product product)
     {

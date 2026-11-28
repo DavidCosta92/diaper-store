@@ -5,6 +5,7 @@
 @inject ProductService ProductService
 @inject IJSRuntime JS
 @inject NavigationManager Nav
+@inject SimpleMode Mode
 
 <div class="dist-header">
     <div>
@@ -202,10 +203,14 @@ else
                             @if (ownCodes.Contains(d.Code.Trim()))
                             {
                                 <span class="text-success fw-bold me-1" title="Ya está en mis productos">✓</span>
-                                <button class="btn btn-sm btn-outline-danger" title="Eliminar de mis productos (las ventas y reportes no se modifican)"
-                                        @onclick="() => RemoveFromMyProducts(d)">
-                                    Quitar
-                                </button>
+                                @* Simple mode does not delete products. *@
+                                @if (!Mode.IsOn)
+                                {
+                                    <button class="btn btn-sm btn-outline-danger" title="Eliminar de mis productos (las ventas y reportes no se modifican)"
+                                            @onclick="() => RemoveFromMyProducts(d)">
+                                        Quitar
+                                    </button>
+                                }
                             }
                             else
                             {
@@ -312,6 +317,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         DistributorService.Changed += OnServiceChanged;
+        Mode.Changed += OnModeChanged;
         wasRunning = DistributorService.IsRunning;
         await Load();
     }
@@ -433,5 +439,11 @@ else
         onlyInStock = false;
     }
 
-    public void Dispose() => DistributorService.Changed -= OnServiceChanged;
+    private void OnModeChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        DistributorService.Changed -= OnServiceChanged;
+        Mode.Changed -= OnModeChanged;
+    }
 }

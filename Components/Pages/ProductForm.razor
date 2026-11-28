@@ -6,6 +6,7 @@
 @inject AppAuthenticationStateProvider AuthState
 @inject UnsavedGuard Guard
 @inject IJSRuntime JS
+@inject SimpleMode Mode
 @implements IDisposable
 
 <div class="product-form-container">
@@ -24,81 +25,98 @@
         </div>
     }
 
-    <div class="product-image-row">
-        <div class="product-thumb">
-            @if (ImageUrl != null)
+    @if (SimpleEdit)
+    {
+        @* Simple mode edits only stock and prices; the rest is shown, not edited. *@
+        <p class="simple-edit-product mb-2">
+            <strong>@formData.Name</strong>
+            @if (!string.IsNullOrWhiteSpace(formData.Code))
             {
-                <ProductImage Src="@ImageUrl" Height="48" Title="@(string.IsNullOrWhiteSpace(formData.Name) ? "Imagen del producto" : formData.Name)" />
+                <span class="text-muted"> · código @formData.Code</span>
             }
-            else
-            {
-                <span>Sin foto</span>
-            }
-        </div>
-        <div class="product-image-actions">
-            <div class="d-flex gap-2">
-                <InputFile id="product-image-input" class="d-none" accept="image/*" OnChange="OnImageSelected" />
-                <label for="product-image-input" class="btn btn-sm btn-outline-secondary mb-0">
-                    @(HasManualImage ? "Cambiar foto" : "Subir foto")
-                </label>
-                @if (HasManualImage)
+        </p>
+    }
+    else
+    {
+        <div class="product-image-row">
+            <div class="product-thumb">
+                @if (ImageUrl != null)
                 {
-                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="RemoveImage">Quitar foto</button>
-                }
-            </div>
-            <small class="text-muted">
-                @if (HasManualImage)
-                {
-                    @("Foto subida a mano.")
-                }
-                else if (ImageUrl != null)
-                {
-                    @("Foto del distribuidor (por código).")
+                    <ProductImage Src="@ImageUrl" Height="48" Title="@(string.IsNullOrWhiteSpace(formData.Name) ? "Imagen del producto" : formData.Name)" />
                 }
                 else
                 {
-                    @("Si el código coincide con el del distribuidor, se usa su foto.")
+                    <span>Sin foto</span>
                 }
-            </small>
-            @if (!string.IsNullOrEmpty(imageError))
-            {
-                <small class="text-danger">@imageError</small>
-            }
+            </div>
+            <div class="product-image-actions">
+                <div class="d-flex gap-2">
+                    <InputFile id="product-image-input" class="d-none" accept="image/*" OnChange="OnImageSelected" />
+                    <label for="product-image-input" class="btn btn-sm btn-outline-secondary mb-0">
+                        @(HasManualImage ? "Cambiar foto" : "Subir foto")
+                    </label>
+                    @if (HasManualImage)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="RemoveImage">Quitar foto</button>
+                    }
+                </div>
+                <small class="text-muted">
+                    @if (HasManualImage)
+                    {
+                        @("Foto subida a mano.")
+                    }
+                    else if (ImageUrl != null)
+                    {
+                        @("Foto del distribuidor (por código).")
+                    }
+                    else
+                    {
+                        @("Si el código coincide con el del distribuidor, se usa su foto.")
+                    }
+                </small>
+                @if (!string.IsNullOrEmpty(imageError))
+                {
+                    <small class="text-danger">@imageError</small>
+                }
+            </div>
         </div>
-    </div>
+    }
 
     <div class="row g-3">
-        <div class="col-md-3">
-            <label for="code" class="form-label">Código</label>
-            <input type="text" class="form-control" id="code" @bind="formData.Code" @bind:event="oninput"
-                   @onfocusout="CheckCodeAsync" @onkeydown="OnCodeKeyDown" />
-            @if (!IsEditing)
-            {
-                <div class="form-text">Al salir del campo se busca el código en tus productos y en el distribuidor.</div>
-            }
-        </div>
-
-        <div class="col-md-5">
-            <label for="name" class="form-label">Nombre</label>
-            <input type="text" class="form-control" id="name" @bind="formData.Name" @bind:event="oninput" />
-        </div>
-
-        <div class="col-md-4">
-            <label for="category" class="form-label">Categoría</label>
-            <input type="text" class="form-control" id="category" list="category-suggestions"
-                   placeholder="(opcional)" @bind="formData.Category" @bind:event="oninput" />
-            <datalist id="category-suggestions">
-                @foreach (var c in categories)
+        @if (!SimpleEdit)
+        {
+            <div class="col-md-3">
+                <label for="code" class="form-label">Código</label>
+                <input type="text" class="form-control" id="code" @bind="formData.Code" @bind:event="oninput"
+                       @onfocusout="CheckCodeAsync" @onkeydown="OnCodeKeyDown" />
+                @if (!IsEditing)
                 {
-                    <option value="@c"></option>
+                    <div class="form-text">Al salir del campo se busca el código en tus productos y en el distribuidor.</div>
                 }
-            </datalist>
-        </div>
+            </div>
 
-        <div class="col-md-6">
-            <label for="description" class="form-label">Descripción</label>
-            <input type="text" class="form-control" id="description" @bind="formData.Description" @bind:event="oninput" />
-        </div>
+            <div class="col-md-5">
+                <label for="name" class="form-label">Nombre</label>
+                <input type="text" class="form-control" id="name" @bind="formData.Name" @bind:event="oninput" />
+            </div>
+
+            <div class="col-md-4">
+                <label for="category" class="form-label">Categoría</label>
+                <input type="text" class="form-control" id="category" list="category-suggestions"
+                       placeholder="(opcional)" @bind="formData.Category" @bind:event="oninput" />
+                <datalist id="category-suggestions">
+                    @foreach (var c in categories)
+                    {
+                        <option value="@c"></option>
+                    }
+                </datalist>
+            </div>
+
+            <div class="col-md-6">
+                <label for="description" class="form-label">Descripción</label>
+                <input type="text" class="form-control" id="description" @bind="formData.Description" @bind:event="oninput" />
+            </div>
+        }
 
         <div class="col-md-6">
             <label for="stock" class="form-label">Cantidad (stock)</label>
@@ -115,20 +133,23 @@
             }
         </div>
 
-        <div class="col-md-6">
-            <label for="min-stock" class="form-label">Stock Mínimo</label>
-            <select class="form-select" id="min-stock" @onchange="@((ChangeEventArgs e) => formData.MinStock = int.Parse(e.Value?.ToString() ?? "5"))">
-                <option value="1" selected="@(formData.MinStock == 1)">1 unidad</option>
-                <option value="2" selected="@(formData.MinStock == 2)">2 unidades</option>
-                <option value="3" selected="@(formData.MinStock == 3)">3 unidades</option>
-                <option value="5" selected="@(formData.MinStock == 5)">5 unidades</option>
-                <option value="10" selected="@(formData.MinStock == 10)">10 unidades</option>
-                <option value="15" selected="@(formData.MinStock == 15)">15 unidades</option>
-                <option value="20" selected="@(formData.MinStock == 20)">20 unidades</option>
-                <option value="25" selected="@(formData.MinStock == 25)">25 unidades</option>
-                <option value="30" selected="@(formData.MinStock == 30)">30 unidades</option>
-            </select>
-        </div>
+        @if (!SimpleEdit)
+        {
+            <div class="col-md-6">
+                <label for="min-stock" class="form-label">Stock Mínimo</label>
+                <select class="form-select" id="min-stock" @onchange="@((ChangeEventArgs e) => formData.MinStock = int.Parse(e.Value?.ToString() ?? "5"))">
+                    <option value="1" selected="@(formData.MinStock == 1)">1 unidad</option>
+                    <option value="2" selected="@(formData.MinStock == 2)">2 unidades</option>
+                    <option value="3" selected="@(formData.MinStock == 3)">3 unidades</option>
+                    <option value="5" selected="@(formData.MinStock == 5)">5 unidades</option>
+                    <option value="10" selected="@(formData.MinStock == 10)">10 unidades</option>
+                    <option value="15" selected="@(formData.MinStock == 15)">15 unidades</option>
+                    <option value="20" selected="@(formData.MinStock == 20)">20 unidades</option>
+                    <option value="25" selected="@(formData.MinStock == 25)">25 unidades</option>
+                    <option value="30" selected="@(formData.MinStock == 30)">30 unidades</option>
+                </select>
+            </div>
+        }
 
         <div class="col-md-6">
             <label for="purchase-price" class="form-label">Precio de Compra</label>
@@ -259,6 +280,9 @@
 
     private bool IsEditing => EditingProduct?.Id > 0;
 
+    // Editing in simple mode: only stock, purchase price and sale price. Creating still asks for everything.
+    private bool SimpleEdit => Mode.IsOn && IsEditing;
+
     private bool HasManualImage => formData.NewImage != null || formData.ImageFile != null;
 
     // What the thumbnail shows: the newly picked photo, the saved manual one,
@@ -287,6 +311,7 @@
     protected override async Task OnInitializedAsync()
     {
         guardReg = Guard.Register(() => IsDirty, TrySaveAsync, Reset);
+        Mode.Changed += OnModeChanged;
 
         // Category suggestions: the ones already used plus the distributor's.
         var own = await ProductService.GetCategoriesAsync();
@@ -597,5 +622,11 @@
         await OnCancelEdit.InvokeAsync();
     }
 
-    public void Dispose() => guardReg?.Dispose();
+    private void OnModeChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        guardReg?.Dispose();
+        Mode.Changed -= OnModeChanged;
+    }
 }

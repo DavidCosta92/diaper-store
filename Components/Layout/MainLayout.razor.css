@@ -44,6 +44,32 @@ main {
         color: #d63333;
     }
 
+/* "Modo simple" switch, in the brand pink when it is on. */
+.simple-mode-switch {
+    margin-bottom: 0;
+    white-space: nowrap;
+}
+
+    .simple-mode-switch .form-check-input,
+    .simple-mode-switch .form-check-label {
+        cursor: pointer;
+    }
+
+    .simple-mode-switch .form-check-input:checked {
+        background-color: var(--carinitos-pink);
+        border-color: var(--carinitos-pink-dark);
+    }
+
+    .simple-mode-switch .form-check-input:focus {
+        border-color: var(--carinitos-pink);
+        box-shadow: 0 0 0 0.2rem rgba(232, 111, 163, 0.25);
+    }
+
+    .simple-mode-switch.on .form-check-label {
+        color: var(--carinitos-pink-dark);
+        font-weight: 600;
+    }
+
 @media (max-width: 640.98px) {
     .top-row {
         justify-content: space-between;
