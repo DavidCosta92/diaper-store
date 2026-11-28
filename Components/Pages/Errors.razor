@@ -1,0 +1,113 @@
+@page "/errors"
+@attribute [Authorize]
+@using System.Diagnostics
+@using panialera.Services
+@inject WhatsAppShare WhatsApp
+@inject AppAuthenticationStateProvider AuthState
+@inject IJSRuntime JS
+
+@* The errors of the log files, to send them by WhatsApp to whoever maintains the app. *@
+<div class="errors-page">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+        <h3 class="mb-0">Errores</h3>
+        <div class="d-flex gap-2 flex-wrap">
+            <button class="btn btn-success errors-whatsapp" disabled="@(entries.Count == 0)" @onclick="SendAsync">
+                <WhatsAppIcon /> Enviar por WhatsApp
+            </button>
+            <button class="btn btn-outline-secondary" @onclick="OpenFolder"
+                    title="Para adjuntar el archivo completo en WhatsApp">Abrir carpeta de registros</button>
+            <button class="btn btn-outline-secondary" @onclick="Load">Actualizar</button>
+        </div>
+    </div>
+    <p class="text-muted small">
+        Cada falla de la app queda anotada con su hora. "Enviar por WhatsApp" manda las más recientes;
+        para mandar todo, adjuntá el archivo del día desde la carpeta de registros.
+    </p>
+
+    @if (entries.Count == 0)
+    {
+        <p class="text-muted">No hay errores registrados.</p>
+    }
+    else
+    {
+        <table class="table table-sm table-hover zebra-striped errors-table">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Qué pasó</th>
+                    <th>Error</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var (e, i) in entries.Select((e, i) => (e, i)))
+                {
+                    <tr class="error-row" @onclick="() => expanded = expanded == i ? null : i" title="Clic para ver el detalle">
+                        <td class="text-nowrap">@e.Time.ToString("dd/MM/yyyy HH:mm:ss")</td>
+                        <td>@e.Message</td>
+                        <td class="text-danger small">@e.FirstLine</td>
+                    </tr>
+                    @if (expanded == i && e.Detail.Length > 0)
+                    {
+                        <tr class="detail-row">
+                            <td colspan="3"><pre class="errors-detail">@e.Detail</pre></td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    // WhatsApp Web receives the text in the link, which has to stay short.
+    private const int MaxShareChars = 3500;
+
+    private List<ErrorLogEntry> entries = new();
+    private int? expanded;
+
+    protected override void OnInitialized() => Load();
+
+    private void Load()
+    {
+        entries = ErrorLogReader.Read(Logger.LogDir);
+        expanded = null;
+    }
+
+    // Copies the text and opens WhatsApp (the app, or WhatsApp Web) to pick the contact.
+    private async Task SendAsync()
+    {
+        var header = $"Registro de errores – Pañalera (escritorio)\n" +
+                     $"PC: {Environment.MachineName} · Usuario: {AuthState.CurrentUserName ?? "—"} · Enviado: {DateTime.Now:dd/MM/yyyy HH:mm}";
+        var text = ErrorLogReader.BuildShareText(entries, header, MaxShareChars);
+
+        var copied = true;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException)
+        {
+            copied = false;
+        }
+
+        if (WhatsApp.TryOpen(text) == WhatsAppTarget.None)
+            AppNotices.Raise(copied ? "Mensaje copiado" : "No se pudo compartir",
+                copied ? "No se pudo abrir WhatsApp: pegalo en el chat." : "No se pudo abrir WhatsApp ni copiar el mensaje.",
+                isWarning: true);
+        else
+            AppNotices.Raise("Errores listos en WhatsApp", "Elegí el contacto y enviá." + (copied ? " También quedaron copiados." : ""));
+    }
+
+    private void OpenFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(Logger.LogDir);
+            Process.Start(new ProcessStartInfo(Logger.LogDir) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "No se pudo abrir la carpeta de registros");
+        }
+    }
+}
