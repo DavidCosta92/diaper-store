@@ -1,0 +1,421 @@
+@page "/insights"
+@attribute [Authorize]
+@inject InsightsService InsightsService
+
+<div class="insights-container">
+    <h1>Insights</h1>
+    <InsightsTabs Active="@InsightsTabs.Numbers" />
+    <p class="text-muted insights-subtitle">
+        Qué se vende, cuándo, cómo se paga, qué falta y qué no se mueve. Los números salen de las ventas no anuladas;
+        el descuento de cada venta se reparte entre sus productos.
+    </p>
+
+    <div class="insights-filters">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-2">
+                <label for="insights-from" class="form-label">Desde</label>
+                <input type="date" class="form-control" id="insights-from" @bind="fromDate" />
+            </div>
+            <div class="col-md-2">
+                <label for="insights-to" class="form-label">Hasta</label>
+                <input type="date" class="form-control" id="insights-to" @bind="toDate" />
+            </div>
+            <div class="col-md-2">
+                <label for="insights-dead-days" class="form-label">Stock parado: días sin ventas</label>
+                <input type="number" min="1" class="form-control" id="insights-dead-days" @bind="deadStockDays" />
+            </div>
+            <div class="col-md-6 d-flex gap-2">
+                <button class="btn btn-primary" @onclick="Load">Filtrar</button>
+                <button class="btn btn-outline-secondary" @onclick="Clear">Limpiar</button>
+            </div>
+        </div>
+    </div>
+
+    @if (report == null)
+    {
+        <p class="text-muted">Cargando…</p>
+    }
+    else
+    {
+        var s = report.Summary;
+        <p class="insights-period">
+            Período: <strong>@report.From.ToString("dd/MM/yyyy")</strong> al <strong>@report.To.ToString("dd/MM/yyyy")</strong>
+            · @s.Sales ventas · @s.Units unidades
+        </p>
+
+        <div class="row g-3 mb-3 insights-summary">
+            <div class="col-md">
+                <div class="insight-card card-revenue">
+                    <div class="insight-label">Ventas (con descuentos)</div>
+                    <div class="insight-value">$@Money(s.Revenue)</div>
+                </div>
+            </div>
+            <div class="col-md">
+                <div class="insight-card card-profit">
+                    <div class="insight-label">Ganancia bruta</div>
+                    <div class="insight-value">$@Money(s.Profit)</div>
+                    <div class="insight-note">Margen @Pct(s.Margin)</div>
+                </div>
+            </div>
+            <div class="col-md">
+                <div class="insight-card card-customers @(s.CustomerShare < 0.5m ? "card-warning" : "")">
+                    <div class="insight-label">Ventas con cliente</div>
+                    <div class="insight-value customer-share">@Pct(s.CustomerShare)</div>
+                    <div class="insight-note">@s.SalesWithCustomer de @s.Sales · @s.RecurrentCustomers cliente(s) que volvieron</div>
+                </div>
+            </div>
+            <div class="col-md">
+                <div class="insight-card card-out">
+                    <div class="insight-label">Se venden y están en 0</div>
+                    <div class="insight-value">@s.OutOfStockSellers</div>
+                    <div class="insight-note">productos sin stock</div>
+                </div>
+            </div>
+            <div class="col-md">
+                <div class="insight-card card-dead">
+                    <div class="insight-label">Stock parado (a costo)</div>
+                    <div class="insight-value">$@Money(s.DeadStockValue)</div>
+                    <div class="insight-note">@s.DeadStockProducts productos sin ventas en @report.DeadStockDays días</div>
+                </div>
+            </div>
+        </div>
+
+        @if (s.CustomerShare < 0.5m)
+        {
+            <div class="alert alert-warning insights-customer-hint" role="alert">
+                Solo @Pct(s.CustomerShare) de las ventas tiene el cliente cargado. Sin el cliente no se puede saber quién vuelve,
+                cada cuánto compra ni qué talle usa ahora. Cargalo en cada venta que puedas.
+            </div>
+        }
+
+        <section class="insights-section">
+            <h4 class="section-title">Faltantes: lo que se vende y para cuántos días alcanza</h4>
+            <p class="text-muted small">
+                Productos vendidos al menos 2 veces en los últimos @report.CoverageDays días hasta el @report.To.ToString("dd/MM/yyyy"),
+                con el stock actual y el ritmo de ese período. Menos de @InsightsService.LowCoverageDays días se marca en amarillo.
+            </p>
+            @if (report.Coverage.Count == 0)
+            {
+                <p class="text-muted">No hay productos con ventas suficientes en ese período.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover zebra-striped coverage-table">
+                        <thead>
+                            <tr>
+                                <th>Producto</th>
+                                <th>Tipo</th>
+                                <th class="text-center">Vendidos</th>
+                                <th class="text-center">Stock</th>
+                                <th class="text-end">Alcanza para</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var c in report.Coverage)
+                            {
+                                <tr class="@StatusClass(c.Status)">
+                                    <td>@c.Name</td>
+                                    <td>@c.Type</td>
+                                    <td class="text-center">@c.UnitsInWindow</td>
+                                    <td class="text-center">@c.Stock</td>
+                                    <td class="text-end fw-bold">
+                                        @(c.Status == CoverageStatus.OutOfStock ? "SIN STOCK" : $"{c.DaysLeft:0} días")
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="insights-section">
+            <h4 class="section-title">Stock parado</h4>
+            <p class="text-muted small">Con stock y sin ventas en los últimos @report.DeadStockDays días (o nunca vendidos), valuado a costo.</p>
+            @if (report.DeadStock.Count == 0)
+            {
+                <p class="text-muted">No hay stock parado.</p>
+            }
+            else
+            {
+                <div class="dead-by-type mb-2">
+                    @foreach (var t in report.DeadStockByType)
+                    {
+                        <span class="dead-chip">@t.Key: <strong>$@Money(t.Value)</strong></span>
+                    }
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover zebra-striped dead-table">
+                        <thead>
+                            <tr>
+                                <th>Producto</th>
+                                <th>Tipo</th>
+                                <th class="text-center">Stock</th>
+                                <th>Última venta</th>
+                                <th class="text-end">$ a costo</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var d in report.DeadStock.Take(showAllDead ? int.MaxValue : 20))
+                            {
+                                <tr>
+                                    <td>@d.Name</td>
+                                    <td>@d.Type</td>
+                                    <td class="text-center">@d.Stock</td>
+                                    <td>@(d.LastSale?.ToString("dd/MM/yyyy") ?? "Nunca")</td>
+                                    <td class="text-end">$@Money(d.ValueAtCost)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (report.DeadStock.Count > 20)
+                {
+                    <button class="btn btn-link p-0" @onclick="() => showAllDead = !showAllDead">
+                        @(showAllDead ? "Ver menos" : $"Ver los {report.DeadStock.Count}")
+                    </button>
+                }
+            }
+        </section>
+
+        <section class="insights-section">
+            <h4 class="section-title">Qué se vende</h4>
+            <InsightGroupTable Rows="report.ByType" KeyHeader="Tipo" />
+
+            <h5 class="mt-4">Familias de producto (todos los talles juntos)</h5>
+            <InsightGroupTable Rows="report.Families.Take(showAllFamilies ? int.MaxValue : 15).ToList()" KeyHeader="Familia" DetailHeader="Tipo" />
+            @if (report.Families.Count > 15)
+            {
+                <button class="btn btn-link p-0" @onclick="() => showAllFamilies = !showAllFamilies">
+                    @(showAllFamilies ? "Ver menos" : $"Ver las {report.Families.Count}")
+                </button>
+            }
+        </section>
+
+        <section class="insights-section">
+            <h4 class="section-title">Pañales de bebé por talle</h4>
+            <p class="text-muted small">
+                El talle dice en qué etapa está el bebé: los talles grandes son clientes que pronto dejan el pañal;
+                los chicos, clientes por más tiempo. Las edades son aproximadas.
+            </p>
+            @if (report.BabySizes.Count == 0)
+            {
+                <p class="text-muted">No hay ventas de pañales de bebé en el período.</p>
+            }
+            else
+            {
+                @foreach (var z in report.BabySizes)
+                {
+                    <div class="bar-row size-row">
+                        <div class="bar-label"><strong>@z.Key</strong> <span class="text-muted small">@z.Detail</span></div>
+                        <div class="bar-track"><div class="bar-fill fill-pink" style="width:@Width(z.UnitShare)"></div></div>
+                        <div class="bar-value">@z.Units u · @Pct(z.UnitShare)</div>
+                    </div>
+                }
+            }
+        </section>
+
+        <section class="insights-section">
+            <h4 class="section-title">Mes a mes</h4>
+            <p class="text-muted small">
+                Los montos son en pesos de cada mes: con inflación, para comparar meses conviene mirar unidades y margen.
+                "Días" son los días de ese mes que entran en el período.
+            </p>
+            <div class="table-responsive">
+                <table class="table zebra-striped months-table">
+                    <thead>
+                        <tr>
+                            <th>Mes</th>
+                            <th class="text-center">Días</th>
+                            <th class="text-end">Ventas</th>
+                            <th class="text-end">Unidades</th>
+                            <th class="text-end">Pañal bebé</th>
+                            <th class="text-end">Facturación</th>
+                            <th class="text-end">Ganancia</th>
+                            <th class="text-end">Margen</th>
+                            <th class="text-end">% Mercado Pago</th>
+                            <th class="text-end">% con cliente</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in report.Months)
+                        {
+                            <tr>
+                                <td>@MonthName(m.Month)</td>
+                                <td class="text-center">@m.Days</td>
+                                <td class="text-end">@m.Sales</td>
+                                <td class="text-end">@m.Units</td>
+                                <td class="text-end">@m.BabyDiaperUnits</td>
+                                <td class="text-end">$@Money(m.Revenue)</td>
+                                <td class="text-end">$@Money(m.Profit)</td>
+                                <td class="text-end">@Pct(m.Margin)</td>
+                                <td class="text-end">@Pct(m.MercadoPagoShare)</td>
+                                <td class="text-end">@Pct(m.CustomerShare)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="insights-section">
+            <h4 class="section-title">Cuándo se vende</h4>
+            <p class="text-muted small">
+                Unidades por día del calendario en cada parte del mes, para que los meses incompletos no inclinen el resultado.
+            </p>
+            <div class="table-responsive">
+                <table class="table zebra-striped moment-table">
+                    <thead>
+                        <tr>
+                            <th>Parte del mes</th>
+                            <th class="text-center">Días</th>
+                            <th class="text-end">Unidades por día</th>
+                            <th class="text-end">Pañal bebé por día</th>
+                            <th class="text-end">% Mercado Pago</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in report.MonthMoments)
+                        {
+                            <tr>
+                                <td>@m.Label</td>
+                                <td class="text-center">@m.Days</td>
+                                <td class="text-end">@m.UnitsPerDay.ToString("0.00")</td>
+                                <td class="text-end">@m.BabyDiaperUnitsPerDay.ToString("0.00")</td>
+                                <td class="text-end">@Pct(m.MercadoPagoShare)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="row g-4 mt-1">
+                <div class="col-md-5">
+                    <h6>Unidades por día de la semana</h6>
+                    @{ var maxDay = Math.Max(1, report.UnitsByWeekday.Max()); }
+                    @for (var i = 0; i < 7; i++)
+                    {
+                        <div class="bar-row weekday-row">
+                            <div class="bar-label">@Weekdays[i]</div>
+                            <div class="bar-track"><div class="bar-fill fill-teal" style="width:@Width((decimal)report.UnitsByWeekday[i] / maxDay)"></div></div>
+                            <div class="bar-value">@report.UnitsByWeekday[i]</div>
+                        </div>
+                    }
+                </div>
+                <div class="col-md-7">
+                    <h6>Ventas por hora</h6>
+                    @{ var maxHour = Math.Max(1, report.SalesByHour.Max()); }
+                    @for (var h = 0; h < 24; h++)
+                    {
+                        if (report.SalesByHour[h] == 0) continue;
+                        <div class="bar-row hour-row">
+                            <div class="bar-label">@h h</div>
+                            <div class="bar-track"><div class="bar-fill fill-purple" style="width:@Width((decimal)report.SalesByHour[h] / maxHour)"></div></div>
+                            <div class="bar-value">@report.SalesByHour[h]</div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </section>
+
+        <section class="insights-section">
+            <h4 class="section-title">Clientes</h4>
+            @if (report.Customers.Count == 0)
+            {
+                <p class="text-muted">Ninguna venta del período tiene cliente cargado.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover zebra-striped customers-table">
+                        <thead>
+                            <tr>
+                                <th>Cliente</th>
+                                <th class="text-center">Compras</th>
+                                <th>Primera</th>
+                                <th>Última</th>
+                                <th class="text-end">Cada cuántos días</th>
+                                <th>Qué compra</th>
+                                <th>Etapa del bebé</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var c in report.Customers)
+                            {
+                                <tr>
+                                    <td>@c.Name</td>
+                                    <td class="text-center">@c.Purchases</td>
+                                    <td>@c.FirstPurchase.ToString("dd/MM/yyyy")</td>
+                                    <td>@c.LastPurchase.ToString("dd/MM/yyyy")</td>
+                                    <td class="text-end">@(c.AverageDaysBetween is { } avg ? avg.ToString("0") : "—")</td>
+                                    <td>@c.Types</td>
+                                    <td>@(c.BabyStage ?? "—")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        @if (report.ZeroCostProducts.Count > 0)
+        {
+            <section class="insights-section data-quality">
+                <h4 class="section-title">Datos a corregir</h4>
+                <p>
+                    @s.ZeroCostItems producto(s) vendido(s) con <strong>precio de compra $0</strong>: su ganancia no es real.
+                    Cargá el costo en el producto para que las próximas ventas lo tengan.
+                </p>
+                <p class="text-muted small mb-0">@string.Join(" · ", report.ZeroCostProducts)</p>
+            </section>
+        }
+    }
+</div>
+
+@code {
+    private static readonly string[] Weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+
+    private InsightsReport? report;
+    private DateTime? fromDate;
+    private DateTime? toDate;
+    private int deadStockDays = InsightsService.DefaultDeadStockDays;
+    private bool showAllDead;
+    private bool showAllFamilies;
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        if (deadStockDays < 1)
+            deadStockDays = InsightsService.DefaultDeadStockDays;
+        report = await InsightsService.BuildAsync(fromDate, toDate, deadStockDays);
+    }
+
+    private async Task Clear()
+    {
+        fromDate = null;
+        toDate = null;
+        deadStockDays = InsightsService.DefaultDeadStockDays;
+        await Load();
+    }
+
+    private static string Money(decimal value) => value.ToString("N0");
+
+    private static readonly string[] MonthNames =
+        ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+    private static string MonthName(DateTime month) => $"{MonthNames[month.Month - 1]} {month.Year}";
+
+    private static string Pct(decimal share) => $"{share * 100:0}%";
+
+    private static string Width(decimal share) =>
+        $"{Math.Clamp(share * 100, 0, 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}%";
+
+    private static string StatusClass(CoverageStatus status) => status switch
+    {
+        CoverageStatus.OutOfStock => "coverage-out",
+        CoverageStatus.Low => "coverage-low",
+        _ => ""
+    };
+}

@@ -1,0 +1,156 @@
+.insights-container {
+    padding: 20px;
+}
+
+.insights-subtitle {
+    margin-top: -6px;
+}
+
+.insights-filters,
+.insights-section {
+    border: 1px solid #ddd;
+    padding: 20px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+    background-color: #f9f9f9;
+}
+
+.insights-period {
+    margin-bottom: 12px;
+}
+
+.insight-card {
+    border-radius: 8px;
+    padding: 12px 14px;
+    color: #fff;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.insight-label {
+    font-size: 0.76rem;
+    opacity: 0.9;
+    margin-bottom: 4px;
+}
+
+.insight-value {
+    font-size: 1.35rem;
+    font-weight: 700;
+}
+
+.insight-note {
+    font-size: 0.75rem;
+    opacity: 0.9;
+}
+
+.card-revenue {
+    background: linear-gradient(135deg, var(--carinitos-purple), var(--carinitos-purple-dark));
+}
+
+.card-profit {
+    background: linear-gradient(135deg, var(--carinitos-teal), var(--carinitos-teal-dark));
+}
+
+.card-customers {
+    background: linear-gradient(135deg, #5d7fa8, #4a6890);
+}
+
+/* Few sales with a customer: the card stands out to push loading it. */
+.card-customers.card-warning {
+    background: linear-gradient(135deg, #e0a92e, #c78f1c);
+}
+
+.card-out {
+    background: linear-gradient(135deg, #e0776f, #c85a52);
+}
+
+.card-dead {
+    background: linear-gradient(135deg, var(--carinitos-pink), var(--carinitos-pink-dark));
+}
+
+.section-title {
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+/* Products that sell, by their stock: red = out of stock, yellow = low. The table keeps its
+   zebra: on the striped rows the color gets a stronger shade instead of the app's zebra gray
+   (which, being more specific, used to hide it). */
+.coverage-table tbody tr.coverage-out > td {
+    background-color: #f8d7da;
+}
+
+.coverage-table tbody tr.coverage-out:nth-child(even) > td {
+    background-color: #f1aeb5;
+}
+
+.coverage-table tbody tr.coverage-low > td {
+    background-color: #fff3cd;
+}
+
+.coverage-table tbody tr.coverage-low:nth-child(even) > td {
+    background-color: #ffe69c;
+}
+
+.dead-chip {
+    display: inline-block;
+    margin: 0 8px 6px 0;
+    padding: 3px 10px;
+    border-radius: 12px;
+    background-color: #fbe3ee;
+    font-size: 0.85rem;
+}
+
+/* Horizontal bars (sizes, weekdays, hours). */
+.bar-row {
+    display: grid;
+    grid-template-columns: minmax(90px, 32%) 1fr 90px;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+}
+
+.size-row {
+    grid-template-columns: minmax(220px, 40%) 1fr 110px;
+}
+
+.bar-track {
+    background-color: #ececec;
+    border-radius: 4px;
+    height: 14px;
+    overflow: hidden;
+}
+
+.bar-fill {
+    height: 100%;
+    border-radius: 4px;
+}
+
+.fill-pink {
+    background-color: var(--carinitos-pink);
+}
+
+.fill-teal {
+    background-color: var(--carinitos-teal);
+}
+
+.fill-purple {
+    background-color: var(--carinitos-purple);
+}
+
+.bar-value {
+    font-size: 0.85rem;
+    text-align: right;
+}
+
+.data-quality {
+    border-color: #f0c36d;
+    background-color: #fffaf0;
+}
+
+table thead {
+    background-color: #f5f5f5;
+    font-weight: 600;
+}

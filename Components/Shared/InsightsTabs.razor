@@ -1,0 +1,17 @@
+@* Switches between the Insights numbers and their AI analysis (one menu item, two screens). *@
+<ul class="nav nav-tabs insights-tabs mb-3">
+    <li class="nav-item">
+        <a class="nav-link @(Active == Numbers ? "active" : "")" href="insights">Números</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(Active == Ai ? "active" : "")" href="insights/ia">Análisis con IA</a>
+    </li>
+</ul>
+
+@code {
+    public const string Numbers = "numbers";
+    public const string Ai = "ai";
+
+    [Parameter]
+    public string Active { get; set; } = Numbers;
+}
