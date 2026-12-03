@@ -1,0 +1,1101 @@
+@page "/insights/ia"
+@attribute [Authorize]
+@implements IDisposable
+@inject AiAnalysisService Ai
+@inject WhatsAppShare WhatsApp
+@inject IJSRuntime JS
+
+<div class="insights-container">
+    <h1>Insights</h1>
+    <InsightsTabs Active="@InsightsTabs.Ai" />
+
+    <p class="text-muted ai-subtitle">
+        La IA lee los números de la pestaña Números (los calcula la app, no la IA) y propone qué hacer. Se envían sin nombres
+        ni teléfonos de clientes. Puede equivocarse: antes de actuar, mirá la evidencia de cada recomendación.
+    </p>
+
+    @if (!Ai.IsConfigured)
+    {
+        <div class="alert alert-info ai-not-configured">
+            El análisis con IA todavía no está configurado: falta la clave (<code>ApiKey</code>) de un proveedor en
+            <code>AiProviders</code>, en el <code>appsettings.json</code> que está junto al programa. Mientras tanto se puede ver
+            el historial y qué datos se enviarían.
+        </div>
+    }
+
+    @foreach (var account in Ai.Settings.Accounts.Where(a => a.HasKey && !a.IsSupported))
+    {
+        <div class="alert alert-warning ai-unsupported">
+            El proveedor "@account.Provider" no lo conoce esta versión (disponibles: @string.Join(", ", AiProviders.Names)):
+            sus modelos no aparecen en la lista.
+        </div>
+    }
+
+    @if (modelList != null)
+    {
+        @foreach (var problem in modelList.Problems)
+        {
+            <div class="alert alert-warning ai-models-problem">
+                No se pudo leer la lista de modelos de @problem
+            </div>
+        }
+    }
+
+    <div class="insights-filters">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-2">
+                <label for="ai-from" class="form-label">Desde</label>
+                <input type="date" class="form-control" id="ai-from" @bind="fromDate" />
+            </div>
+            <div class="col-md-2">
+                <label for="ai-to" class="form-label">Hasta</label>
+                <input type="date" class="form-control" id="ai-to" @bind="toDate" />
+            </div>
+            @if (Ai.IsConfigured)
+            {
+                <div class="col-md-4">
+                    <label for="ai-model" class="form-label">Modelo</label>
+                    <div class="d-flex gap-2">
+                        <select class="form-select" id="ai-model" @bind="selectedModel" disabled="@(modelList == null)">
+                            @if (modelList == null)
+                            {
+                                <option value="">Pidiendo los modelos al proveedor…</option>
+                            }
+                            else
+                            {
+                                @if (selectedModel != null && SelectedProfile == null)
+                                {
+                                    <option value="@selectedModel">@AiProfile.SplitKey(selectedModel)?.Model (sin la lista del proveedor)</option>
+                                }
+                                @foreach (var m in modelList.Models)
+                                {
+                                    <option value="@m.Key">@m.Name · @(m.HasPrices ? $"US$ {m.InputUsdPerMTok:0.##} / {m.OutputUsdPerMTok:0.##}" : "sin precio")</option>
+                                }
+                            }
+                        </select>
+                        <button type="button" class="btn btn-outline-secondary ai-models-refresh" @onclick="RefreshModels"
+                                disabled="@loadingModels" title="Volver a pedir la lista de modelos al proveedor" aria-label="Actualizar la lista de modelos">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                                <path d="M21 3v6h-6" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            }
+            <div class="col-md d-flex gap-2 flex-wrap">
+                <AuthorizeView Roles="Admin">
+                    @if (Ai.IsRunning)
+                    {
+                        <button class="btn btn-outline-danger ai-cancel" @onclick="Cancel">Cancelar análisis</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-primary ai-run" @onclick="Run" disabled="@(!Ai.IsConfigured)">Analizar con IA</button>
+                        <button class="btn btn-outline-secondary ai-check" @onclick="Check" disabled="@(!Ai.IsConfigured || checking)">
+                            @(checking ? "Probando…" : "Probar conexión")
+                        </button>
+                    }
+                </AuthorizeView>
+                <button class="btn btn-outline-secondary ai-preview" @onclick="Preview">Ver qué se envía</button>
+            </div>
+        </div>
+        <div class="ai-meta small text-muted mt-2">
+            @if (SelectedProfile is { } model)
+            {
+                <span class="ai-selected-model">Modelo: <strong>@model.Name</strong> (@model.Provider, @model.Model, @PriceText(model))</span>
+                <span> · </span>
+            }
+            Gastado este mes: <strong class="ai-month-spend">US$ @AiAnalysisService.Usd(monthSpend)</strong>
+            @(Ai.Settings.MonthlyLimitUsd > 0 ? $"de US$ {AiAnalysisService.Usd(Ai.Settings.MonthlyLimitUsd)}" : "(sin tope)") ·
+            Fechas vacías = todo el historial.
+        </div>
+    </div>
+
+    @if (Ai.IsRunning)
+    {
+        <div class="alert alert-secondary ai-running">
+            <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+            Analizando… puede tardar unos minutos. Podés seguir usando la app: el resultado queda guardado en el historial.
+        </div>
+    }
+
+    @if (message != null)
+    {
+        <div class="alert alert-@messageKind ai-message">@message</div>
+    }
+
+    @if (current != null && view != null)
+    {
+        var a = current;
+        <section class="insights-section ai-result">
+            <div class="d-flex justify-content-between align-items-baseline flex-wrap gap-2">
+                <h4 class="section-title mb-0">Análisis del @a.StartedAt.ToString("dd/MM/yyyy HH:mm")</h4>
+                <div class="d-flex align-items-baseline gap-3 flex-wrap">
+                    <span class="small text-muted ai-result-meta">
+                        Período @a.PeriodFrom.ToString("dd/MM/yyyy") al @a.PeriodTo.ToString("dd/MM/yyyy") ·
+                        @(a.AnsweredBy ?? a.Model) · US$ @AiAnalysisService.Usd(a.CostUsd) ·
+                        @(a.InputTokens + a.OutputTokens) tokens · @((a.DurationMs / 1000.0).ToString("0")) s
+                    </span>
+                    @if (a.Status == AiAnalysisStatus.Succeeded)
+                    {
+                        <button class="btn btn-outline-secondary btn-sm ai-export-pdf" @onclick="ExportPdf">Exportar PDF</button>
+                    }
+                </div>
+            </div>
+
+            @if (a.Status != AiAnalysisStatus.Succeeded)
+            {
+                <div class="alert alert-danger mt-3 ai-failed">
+                    <strong>@StatusText(a.Status):</strong> @a.ErrorMessage
+                </div>
+            }
+            else
+            {
+                <p class="ai-summary mt-3">@a.Summary</p>
+
+                <div class="row g-3 mb-3 ai-tiles">
+                    <div class="col-md">
+                        <div class="ai-tile ai-tile-recs">
+                            <div class="ai-tile-label">Recomendaciones</div>
+                            <div class="ai-tile-value">@view.Recommendations.Count</div>
+                            <div class="ai-tile-note">
+                                @foreach (var p in view.Priorities)
+                                {
+                                    <span class="ai-tile-part"><span class="ai-dot ai-dot-@PriorityClass(p.Priority)"></span>@p.Count @p.Priority.ToLowerInvariant()</span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md">
+                        <div class="ai-tile ai-tile-trends">
+                            <div class="ai-tile-label">Tendencias</div>
+                            <div class="ai-tile-value">@view.Trends.Count</div>
+                            <div class="ai-tile-note">
+                                @foreach (var d in view.Directions)
+                                {
+                                    <span class="ai-tile-part">@AiAnalysisView.Arrow(d.Direction) @d.Count @AiAnalysisView.DirectionCount(d.Direction, d.Count)</span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md">
+                        <div class="ai-tile ai-tile-apply">
+                            <div class="ai-tile-label">Para aplicar</div>
+                            <div class="ai-tile-value">@view.Actions.Count</div>
+                            <div class="ai-tile-note">al final del análisis</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-baseline">
+                    <h5 class="ai-block-title">Recomendaciones (@view.Recommendations.Count)</h5>
+                    @if (view.Recommendations.Count > 0)
+                    {
+                        <button type="button" class="btn btn-link btn-sm ai-recs-all" @onclick="ToggleAllRecs">
+                            @(openRecs.Count == view.Recommendations.Count ? "Ver solo lo principal" : "Ver todo el detalle")
+                        </button>
+                    }
+                </div>
+                @for (var i = 0; i < view.Recommendations.Count; i++)
+                {
+                    var index = i;
+                    var f = view.Recommendations[i];
+                    var open = openRecs.Contains(index);
+                    <div id="ai-rec-@f.Id" class="ai-rec ai-priority-@PriorityClass(f.Priority) @(open ? "ai-rec-open" : "")">
+                        <div class="ai-rec-top">
+                            <button type="button" class="ai-rec-toggle" aria-expanded="@(open ? "true" : "false")"
+                                    title="@(open ? "Ver menos" : "Ver el detalle")" @onclick="() => ToggleRec(index)">
+                                <span class="ai-badge">@f.Priority</span>
+                                <span class="ai-rec-title">@f.Title</span>
+                                <svg class="ai-rec-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="m6 9 6 6 6-6" />
+                                </svg>
+                            </button>
+                            <AuthorizeView Roles="Admin">
+                                <Authorized>@FeedbackButtons(f, true)</Authorized>
+                                <NotAuthorized>@FeedbackButtons(f, false)</NotAuthorized>
+                            </AuthorizeView>
+                            <button type="button" class="ai-share" title="Compartir por WhatsApp"
+                                    aria-label="Compartir esta recomendación por WhatsApp" @onclick="() => ShareRecommendation(a, f)">
+                                @ShareIcon
+                            </button>
+                        </div>
+                        @if (open)
+                        {
+                            <div class="ai-rec-body">
+                                <div class="ai-rec-head">
+                                    <span class="ai-rec-category">@f.Category</span>
+                                    @if (!string.IsNullOrWhiteSpace(f.Subject))
+                                    {
+                                        <span class="ai-rec-subject">· @f.Subject</span>
+                                    }
+                                </div>
+                                <div class="ai-rec-detail">@f.Detail</div>
+                                @if (!string.IsNullOrWhiteSpace(f.Evidence))
+                                {
+                                    <div class="ai-rec-evidence"><strong>Evidencia:</strong> @f.Evidence</div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(f.Action))
+                                {
+                                    <div class="ai-rec-action"><strong>Qué hacer:</strong> @f.Action</div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="ai-rec-do">@(string.IsNullOrWhiteSpace(f.Action) ? f.Detail : f.Action)</div>
+                        }
+                        @if (IsFollowed(f))
+                        {
+                            <button type="button" class="ai-rec-followup-link" title="Ver su seguimiento: opinión y notas"
+                                    @onclick="() => GoToFollowUp(f)">
+                                @NoteIcon
+                                <span>En Seguimiento@(NotesCount(f))</span>
+                            </button>
+                        }
+                    </div>
+                }
+
+                @if (view.Trends.Count > 0)
+                {
+                    var lines = view.Lines(shownTrends);
+                    <h5 class="ai-block-title mt-4">Tendencias</h5>
+                    <div class="ai-chart">
+                        @if (view.Charted.Count == 0)
+                        {
+                            <p class="text-muted small mb-0 ai-chart-empty">Ninguna tendencia de este análisis tiene una serie mes a mes para graficar: mirá su evidencia en la tabla.</p>
+                        }
+                        else
+                        {
+                            <div class="ai-chart-title">
+                                @if (lines.Count == 1)
+                                {
+                                    var t = view.Trends[shownTrends.Min()];
+                                    @AiAnalysisView.Arrow(t.Direction)
+                                    <strong>@AiAnalysisView.ChartCaption(t, lines[0].Series)</strong>
+                                    <span class="text-muted small"> · @t.Direction, confianza @t.Confidence?.ToLowerInvariant()</span>
+                                }
+                                else if (lines.Count > 1)
+                                {
+                                    <strong>@lines.Count tendencias mes a mes</strong>
+                                    <span class="text-muted small ai-chart-note"> · @AiAnalysisView.LinesNote(lines)</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">Elegí abajo qué tendencias ver.</span>
+                                }
+                            </div>
+                            @if (lines.Count > 0)
+                            {
+                                <div class="ai-chart-svg">@((MarkupString)TrendChartSvg.Render(lines))</div>
+                            }
+                            <div class="ai-legend" role="group" aria-label="Tendencias del gráfico">
+                                @foreach (var i in view.Charted)
+                                {
+                                    var index = i;
+                                    var t = view.Trends[i];
+                                    var on = shownTrends.Contains(i);
+                                    <button type="button" class="ai-legend-item @(on ? "ai-legend-on" : "")" aria-pressed="@(on ? "true" : "false")"
+                                            title="@(on ? "Quitar del gráfico" : "Agregar al gráfico")" @onclick="() => ToggleLine(index)">
+                                        <span class="ai-legend-swatch" style="--line-color: @view.Colors[i]"></span>
+                                        <span class="ai-legend-text">@AiAnalysisView.Arrow(t.Direction) @AiAnalysisView.ChartCaption(t, view.Series[i]!)</span>
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                    <p class="small text-muted mt-2 mb-1">
+                        Tocá una tendencia (en la lista de colores o en la tabla) para sumarla o quitarla del gráfico. Los números son los
+                        que calculó la app; un punto vacío es un mes que no está completo en el período.
+                    </p>
+                    <div class="table-responsive">
+                        <table class="table table-hover zebra-striped ai-trends-table">
+                            <thead>
+                                <tr>
+                                    <th>Qué</th>
+                                    <th>Métrica</th>
+                                    <th>Dirección</th>
+                                    <th>Confianza</th>
+                                    <th class="text-center">Gráfico</th>
+                                    <th>Evidencia</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var i = 0; i < view.Trends.Count; i++)
+                                {
+                                    var index = i;
+                                    var t = view.Trends[i];
+                                    var color = view.Colors[i];
+                                    <tr class="ai-trend-row @(color != null ? "ai-trend-charted" : "") @(shownTrends.Contains(index) ? "ai-trend-selected" : "")"
+                                        @onclick="() => ToggleLine(index)">
+                                        <td>@t.Subject</td>
+                                        <td>@t.Title</td>
+                                        <td class="text-nowrap">@AiAnalysisView.Arrow(t.Direction) @t.Direction</td>
+                                        <td>@t.Confidence</td>
+                                        <td class="text-center">
+                                            @if (color != null)
+                                            {
+                                                <span class="ai-legend-swatch @(shownTrends.Contains(index) ? "" : "ai-swatch-off")" style="--line-color: @color"
+                                                      title="@(shownTrends.Contains(index) ? "En el gráfico" : "Fuera del gráfico")"></span>
+                                            }
+                                            else
+                                            {
+                                                <span title="Sin serie mes a mes">—</span>
+                                            }
+                                        </td>
+                                        <td class="small">@t.Evidence</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (view.Warnings.Count > 0)
+                {
+                    <h5 class="ai-block-title mt-4">Datos para mejorar</h5>
+                    <ul class="ai-warnings">
+                        @foreach (var w in view.Warnings)
+                        {
+                            <li>@w.Title</li>
+                        }
+                    </ul>
+                }
+
+                @if (view.Actions.Count > 0)
+                {
+                    <div class="ai-apply mt-4">
+                        <h5 class="ai-block-title mt-0">Lo más importante para aplicar</h5>
+                        <ol class="mb-0">
+                            @foreach (var action in view.Actions)
+                            {
+                                <li>@action</li>
+                            }
+                        </ol>
+                        @if (!view.ActionsFromAi)
+                        {
+                            <div class="small text-muted mt-2">Armado con las recomendaciones de prioridad Alta: este análisis es anterior a este resumen.</div>
+                        }
+                    </div>
+                }
+            }
+
+            <div class="d-flex gap-2 mt-2">
+                <button class="btn btn-link btn-sm px-0 ai-show-sent" @onclick="ShowSent">Ver lo que se envió</button>
+                @if (a.Status != AiAnalysisStatus.Succeeded && !string.IsNullOrWhiteSpace(a.OutputJson))
+                {
+                    <button class="btn btn-link btn-sm ai-show-answer" @onclick="ShowAnswer">Ver la respuesta de la IA</button>
+                }
+            </div>
+        </section>
+    }
+
+    <section class="insights-section ai-followup">
+        <div class="d-flex justify-content-between align-items-baseline flex-wrap gap-2">
+            <h4 class="section-title mb-0">Seguimiento de recomendaciones</h4>
+            @if (followUp.Count > 0)
+            {
+                <div class="btn-group btn-group-sm ai-followup-filters" role="group" aria-label="Filtrar el seguimiento">
+                    @foreach (var option in FollowUpFilters)
+                    {
+                        <button type="button" class="btn @(followUpFilter == option ? "btn-primary" : "btn-outline-secondary") ai-followup-filter-@option.ToString().ToLowerInvariant()"
+                                aria-pressed="@(followUpFilter == option ? "true" : "false")" @onclick="() => followUpFilter = option">
+                            @FollowUpFilterName(option) (@followUp.Count(i => Matches(i, option)))
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+        <p class="small text-muted mt-1 mb-2">
+            Las recomendaciones que marcaste, de todos los análisis, con la novedad más reciente primero. Tocá una para ver qué
+            proponía, cambiar tu opinión y anotar qué hiciste y qué pasó. Nuevos análisis no la borran, y la IA la lee en cada uno.
+        </p>
+        @if (followUp.Count == 0)
+        {
+            <p class="text-muted mb-0 ai-followup-empty">
+                Todavía no hay recomendaciones en seguimiento. Marcá una con los pulgares o el ✓ y aparece acá, donde podés anotar
+                qué pasó con ella.
+            </p>
+        }
+        else if (!followUp.Any(i => Matches(i, followUpFilter)))
+        {
+            <p class="text-muted mb-0 ai-followup-none">Ninguna recomendación con este filtro.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover zebra-striped ai-followup-table">
+                    <thead>
+                        <tr>
+                            <th>Novedad</th>
+                            <th>Recomendación</th>
+                            <th>Opinión</th>
+                            <th>Última nota</th>
+                            <th>Análisis</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in followUp.Where(i => Matches(i, followUpFilter)))
+                        {
+                            var f = item.Finding;
+                            var followOpen = openFollowUp.Contains(f.Id);
+                            <tr id="ai-fu-@f.Id" class="clickable ai-followup-row @(followOpen ? "ai-followup-open" : "")"
+                                aria-expanded="@(followOpen ? "true" : "false")" @onclick="() => ToggleFollowUp(f.Id)"
+                                title="@(followOpen ? "Ver menos" : "Ver el detalle, cambiar la opinión y anotar qué pasó")">
+                                <td class="text-nowrap">@item.LastNews.ToString("dd/MM/yyyy")</td>
+                                <td>
+                                    <span class="ai-priority-@PriorityClass(f.Priority)"><span class="ai-badge">@f.Priority</span></span>
+                                    <span class="ai-followup-title">@f.Title</span>
+                                </td>
+                                <td class="text-nowrap">
+                                    @if (f.Feedback != AiFindingFeedback.None)
+                                    {
+                                        <span class="ai-followup-opinion ai-opinion-@f.Feedback.ToString().ToLowerInvariant()">
+                                            @FeedbackIcon(f.Feedback) @FeedbackTitle(f.Feedback)
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                </td>
+                                <td class="ai-followup-note">
+                                    @if (f.Notes.Count > 0)
+                                    {
+                                        var last = f.Notes[^1];
+                                        <span class="small text-muted">@last.CreatedAt.ToString("dd/MM/yyyy")@(f.Notes.Count > 1 ? $" · {f.Notes.Count} notas" : ""):</span>
+                                        <span class="ai-followup-note-text">@last.Text</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                </td>
+                                <td class="text-nowrap">@item.AnalysisAt.ToString("dd/MM/yyyy")</td>
+                            </tr>
+                            @if (followOpen)
+                            {
+                                <tr class="ai-followup-detail">
+                                    <td colspan="5">
+                                        <div class="ai-rec-head">
+                                            Del análisis del @item.AnalysisAt.ToString("dd/MM/yyyy") · @f.Category@(string.IsNullOrWhiteSpace(f.Subject) ? "" : $" · {f.Subject}")
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(f.Action))
+                                        {
+                                            <div class="ai-rec-action"><strong>Qué hacer:</strong> @f.Action</div>
+                                        }
+                                        <div class="ai-followup-opinion-row">
+                                            <span class="small text-muted">Tu opinión:</span>
+                                            <AuthorizeView Roles="Admin">
+                                                <Authorized>@FeedbackButtons(f, true)</Authorized>
+                                                <NotAuthorized>@FeedbackButtons(f, false)</NotAuthorized>
+                                            </AuthorizeView>
+                                            <button type="button" class="btn btn-link btn-sm ai-followup-show" @onclick="() => ShowInAnalysis(item)">
+                                                Ver en su análisis
+                                            </button>
+                                        </div>
+                                        <AuthorizeView Roles="Admin">
+                                            <Authorized>@NotesBlock(f, true)</Authorized>
+                                            <NotAuthorized>@NotesBlock(f, false)</NotAuthorized>
+                                        </AuthorizeView>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    <section class="insights-section">
+        <h4 class="section-title">Historial de análisis</h4>
+        @if (history.Count == 0)
+        {
+            <p class="text-muted mb-0 ai-history-empty">Todavía no se hizo ningún análisis.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover zebra-striped ai-history-table">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Período</th>
+                            <th>Estado</th>
+                            <th class="text-center">Recomendaciones</th>
+                            <th class="text-end">Costo</th>
+                            <th>Modelo</th>
+                            <th>Usuario</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var h in history)
+                        {
+                            <tr class="clickable @(current?.Id == h.Id ? "ai-selected" : "") @(h.Status == AiAnalysisStatus.Failed ? "ai-row-failed" : "")"
+                                @onclick="() => Select(h.Id)" title="@h.ErrorMessage">
+                                <td>@h.StartedAt.ToString("dd/MM/yyyy HH:mm")</td>
+                                <td>@h.PeriodFrom.ToString("dd/MM/yyyy") al @h.PeriodTo.ToString("dd/MM/yyyy")</td>
+                                <td>@StatusText(h.Status)</td>
+                                <td class="text-center">@h.Recommendations</td>
+                                <td class="text-end">US$ @AiAnalysisService.Usd(h.CostUsd)</td>
+                                <td class="small">@h.Model</td>
+                                <td>@h.UserName</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
+
+<Modal IsOpen="jsonView != null" Title="@jsonTitle" OnClose="CloseJson">
+    <pre class="ai-json">@jsonView</pre>
+</Modal>
+
+@code {
+    private static readonly AiFindingFeedback[] FeedbackOptions =
+        [AiFindingFeedback.Useful, AiFindingFeedback.NotUseful, AiFindingFeedback.Done];
+
+    private enum FollowUpFilter { All, Done, Useful, NotUseful, WithNotes }
+
+    private static readonly FollowUpFilter[] FollowUpFilters =
+        [FollowUpFilter.All, FollowUpFilter.Done, FollowUpFilter.Useful, FollowUpFilter.NotUseful, FollowUpFilter.WithNotes];
+
+    private DateTime? fromDate;
+    private DateTime? toDate;
+    private AiModelList? modelList;
+    private string? selectedModel;
+    private bool loadingModels;
+    private AiAnalysis? current;
+    private AiAnalysisView? view;
+    private HashSet<int> shownTrends = new();
+    private HashSet<int> openRecs = new();
+    private List<AiAnalysisListItem> history = new();
+    private List<AiFollowUpItem> followUp = new();
+    private FollowUpFilter followUpFilter = FollowUpFilter.All;
+    private readonly Dictionary<int, string> noteDrafts = new();
+    private readonly HashSet<int> openFollowUp = new();
+    private string? scrollTo;
+    private decimal monthSpend;
+    private string? message;
+    private string messageKind = "danger";
+    private bool checking;
+    private string? jsonView;
+    private string jsonTitle = string.Empty;
+    private bool disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Ai.Changed += OnServiceChanged;
+        await LoadHistory();
+        await LoadFollowUp();
+        var latest = await Ai.LastSucceededAsync();
+        if (latest == null && history.Count > 0)
+            latest = await Ai.GetAsync(history[0].Id);
+        SetCurrent(latest);
+        if (Ai.IsConfigured)
+            await LoadModels(refresh: false);
+    }
+
+    // The models the providers list, and the one proposed (the last one used) unless one was chosen.
+    private async Task LoadModels(bool refresh)
+    {
+        loadingModels = true;
+        try
+        {
+            modelList = await Ai.ModelsAsync(refresh);
+            if (selectedModel == null || modelList.Models.All(m => m.Key != selectedModel))
+                selectedModel = await Ai.DefaultModelKeyAsync(modelList);
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "No se pudo leer la lista de modelos de IA");
+            modelList ??= new AiModelList([], []);
+        }
+        finally
+        {
+            loadingModels = false;
+        }
+    }
+
+    private Task RefreshModels() => LoadModels(refresh: true);
+
+    private async Task LoadFollowUp() => followUp = await Ai.FollowUpAsync();
+
+    private void ToggleFollowUp(int findingId)
+    {
+        if (!openFollowUp.Remove(findingId))
+            openFollowUp.Add(findingId);
+    }
+
+    // From a card to its place in the follow-up: open there and brought into view, with every
+    // filter shown so it is not hidden.
+    private async Task GoToFollowUp(AiFinding f)
+    {
+        if (!followUp.Any(i => i.Finding.Id == f.Id))
+            await LoadFollowUp();
+        followUpFilter = FollowUpFilter.All;
+        openFollowUp.Add(f.Id);
+        scrollTo = $"ai-fu-{f.Id}";
+    }
+
+    // "Ver en su análisis": that analysis on screen, the card open and brought into view.
+    private async Task ShowInAnalysis(AiFollowUpItem item)
+    {
+        if (current?.Id != item.Finding.AiAnalysisId)
+            SetCurrent(await Ai.GetAsync(item.Finding.AiAnalysisId));
+        if (view == null)
+            return;
+        var index = view.Recommendations.ToList().FindIndex(r => r.Id == item.Finding.Id);
+        if (index < 0)
+            return;
+        openRecs.Add(index);
+        scrollTo = $"ai-rec-{item.Finding.Id}";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (scrollTo == null)
+            return;
+        var id = scrollTo;
+        scrollTo = null;
+        try
+        {
+            await JS.InvokeVoidAsync("scrollToId", id);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException)
+        {
+            Logger.Error($"Could not scroll to {id}", ex);
+        }
+    }
+
+    private async Task LoadHistory()
+    {
+        history = await Ai.HistoryAsync();
+        monthSpend = await Ai.MonthSpendAsync();
+    }
+
+    private async Task Run()
+    {
+        message = null;
+        try
+        {
+            var analysis = await Ai.RunAsync(fromDate, toDate, selectedModel);
+            SetCurrent(await Ai.GetAsync(analysis.Id));
+            Show("Análisis listo. Marcá en cada recomendación si te sirvió o si ya la hiciste: pasa a Seguimiento, donde anotás qué " +
+                 "pasó, y la IA lo tiene en cuenta la próxima vez.", "success");
+        }
+        catch (AiException ex)
+        {
+            Show(ex.Message, ex.IsExpected ? "warning" : "danger");
+            if (!ex.IsExpected)
+            {
+                var failed = (await Ai.HistoryAsync(1)).FirstOrDefault();
+                if (failed != null && failed.Status != AiAnalysisStatus.Succeeded)
+                    SetCurrent(await Ai.GetAsync(failed.Id));
+            }
+        }
+        await LoadHistory();
+    }
+
+    private void Cancel() => Ai.Cancel();
+
+    private async Task Check()
+    {
+        checking = true;
+        message = null;
+        try
+        {
+            await Ai.CheckConnectionAsync(selectedModel);
+            var model = AiProfile.SplitKey(selectedModel);
+            Show($"Conexión correcta con {model?.Provider}: la clave funciona y el modelo {model?.Model} está disponible.", "success");
+        }
+        catch (AiException ex)
+        {
+            Show(ex.Message, ex.IsExpected ? "warning" : "danger");
+        }
+        finally
+        {
+            checking = false;
+        }
+    }
+
+    private async Task Preview()
+    {
+        try
+        {
+            jsonTitle = "Datos que se enviarían a la IA";
+            jsonView = await Ai.PreviewAsync(fromDate, toDate);
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "No se pudieron armar los datos para la IA");
+        }
+    }
+
+    private void ShowSent()
+    {
+        if (current == null)
+            return;
+        jsonTitle = $"Datos que se enviaron el {current.StartedAt:dd/MM/yyyy HH:mm}";
+        jsonView = AiPayload.Pretty(current.InputJson);
+    }
+
+    private void ShowAnswer()
+    {
+        if (current?.OutputJson == null)
+            return;
+        jsonTitle = "Respuesta de la IA";
+        jsonView = AiPayload.Pretty(current.OutputJson);
+    }
+
+    private void CloseJson() => jsonView = null;
+
+    private async Task Select(int id) => SetCurrent(await Ai.GetAsync(id));
+
+    // The analysis on screen and what is shown of it: the chart starts with the first trends
+    // that have a series, and every recommendation shows only the main part.
+    private void SetCurrent(AiAnalysis? analysis)
+    {
+        current = analysis;
+        view = analysis == null ? null : new AiAnalysisView(analysis);
+        shownTrends = view == null ? new() : view.InitialShown.ToHashSet();
+        openRecs = new();
+    }
+
+    // Adds a trend to the chart or takes it out (only the ones that have a line).
+    private void ToggleLine(int index)
+    {
+        if (view == null || index < 0 || index >= view.Colors.Count || view.Colors[index] == null)
+            return;
+        if (!shownTrends.Remove(index))
+            shownTrends.Add(index);
+    }
+
+    private void ToggleRec(int index)
+    {
+        if (!openRecs.Remove(index))
+            openRecs.Add(index);
+    }
+
+    private void ToggleAllRecs()
+    {
+        if (view == null)
+            return;
+        openRecs = openRecs.Count == view.Recommendations.Count
+            ? new()
+            : Enumerable.Range(0, view.Recommendations.Count).ToHashSet();
+    }
+
+    private void ExportPdf()
+    {
+        if (current == null)
+            return;
+        try
+        {
+            AiAnalysisPdf.Export(current);
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "No se pudo generar el PDF del análisis con IA");
+        }
+    }
+
+    private async Task SetFeedback(AiFinding finding, AiFindingFeedback feedback)
+    {
+        try
+        {
+            var saved = await Ai.SetFeedbackAsync(finding.Id, feedback);
+            Update(finding.Id, f =>
+            {
+                f.Feedback = saved.Feedback;
+                f.FeedbackAt = saved.FeedbackAt;
+                f.FeedbackBy = saved.FeedbackBy;
+            });
+            if (!followUp.Any(i => i.Finding.Id == finding.Id))
+                await LoadFollowUp();
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "No se pudo guardar la opinión sobre la recomendación");
+        }
+    }
+
+    private void Show(string text, string kind)
+    {
+        message = text;
+        messageKind = kind;
+    }
+
+    // The service runs on even if this screen is left: when it changes, refresh the history.
+    private void OnServiceChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            if (disposed)
+                return;
+            try
+            {
+                await LoadHistory();
+                StateHasChanged();
+            }
+            catch (Exception ex)
+            {
+                ErrorHub.Report(ex, "No se pudo actualizar el historial de análisis con IA");
+            }
+        });
+    }
+
+    // The model chosen in the list, when the provider listed it.
+    private AiProfile? SelectedProfile => modelList?.Models.FirstOrDefault(m => m.Key == selectedModel);
+
+    private static string PriceText(AiProfile p) => p.HasPrices
+        ? $"US$ {p.InputUsdPerMTok:0.##} / {p.OutputUsdPerMTok:0.##} por millón de tokens"
+        : "sin precio en AiPrices: se estima alto";
+
+    // The opinion buttons of a recommendation: thumbs up, thumbs down and done, as icons. Who is
+    // not Admin sees only the opinion given, without being able to change it.
+    private RenderFragment FeedbackButtons(AiFinding f, bool canChange) =>
+        @<div class="ai-rec-feedback" role="group" aria-label="¿Te sirvió?">
+            @foreach (var option in FeedbackOptions)
+            {
+                var active = f.Feedback == option;
+                var name = option.ToString().ToLowerInvariant();
+                if (canChange)
+                {
+                    <button type="button" class="ai-fb ai-feedback-@name @(active ? "ai-fb-active" : "")" title="@FeedbackTitle(option)"
+                            aria-label="@FeedbackTitle(option)" aria-pressed="@(active ? "true" : "false")" @onclick="() => SetFeedback(f, option)">
+                        @FeedbackIcon(option)
+                    </button>
+                }
+                else if (active)
+                {
+                    <span class="ai-fb ai-feedback-@name ai-fb-active" title="Opinión: @FeedbackTitle(option)">@FeedbackIcon(option)</span>
+                }
+            }
+        </div>;
+
+    // The follow-up of a recommendation: its notes, oldest first, and (for Admin) a box to add
+    // what was done or what happened, and a button to delete a note written by mistake.
+    private RenderFragment NotesBlock(AiFinding f, bool canWrite) =>
+        @<div class="ai-notes">
+            <div class="ai-notes-title">Notas de seguimiento</div>
+            @if (f.Notes.Count == 0 && !canWrite)
+            {
+                <div class="small text-muted ai-notes-none">Todavía no hay notas.</div>
+            }
+            @foreach (var n in f.Notes)
+            {
+                <div class="ai-note">
+                    <div class="ai-note-meta">
+                        <span>@n.CreatedAt.ToString("dd/MM/yyyy")@(string.IsNullOrWhiteSpace(n.UserName) ? "" : $" · {n.UserName}")</span>
+                        @if (canWrite)
+                        {
+                            <button type="button" class="ai-note-delete" title="Borrar esta nota"
+                                    aria-label="Borrar la nota del @n.CreatedAt.ToString("dd/MM/yyyy")" @onclick="() => DeleteNote(f, n)">
+                                @TrashIcon
+                            </button>
+                        }
+                    </div>
+                    <div class="ai-note-text">@n.Text</div>
+                </div>
+            }
+            @if (canWrite)
+            {
+                <div class="ai-note-new">
+                    <textarea class="form-control form-control-sm ai-note-input" rows="2" maxlength="@AiFindingNote.MaxLength"
+                              aria-label="Nota de seguimiento" placeholder="¿Qué hiciste? ¿Qué pasó? Ej.: pedí 4 paquetes; se vendieron en dos semanas."
+                              value="@Draft(f)" @oninput="e => noteDrafts[f.Id] = e.Value?.ToString() ?? string.Empty"></textarea>
+                    <div class="d-flex justify-content-between align-items-center gap-2 mt-1">
+                        <span class="small text-muted ai-note-hint">
+                            Queda con la fecha de hoy y la IA la lee en el próximo análisis: no escribas nombres ni teléfonos de clientes.
+                        </span>
+                        <button type="button" class="btn btn-sm btn-outline-primary ai-note-add" disabled="@string.IsNullOrWhiteSpace(Draft(f))"
+                                @onclick="() => AddNote(f)">
+                            Agregar nota
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>;
+
+    private string Draft(AiFinding f) => noteDrafts.TryGetValue(f.Id, out var draft) ? draft : string.Empty;
+
+    private async Task AddNote(AiFinding f)
+    {
+        var text = Draft(f);
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        try
+        {
+            var note = await Ai.AddNoteAsync(f.Id, text);
+            Update(f.Id, x => x.Notes.Add(note));
+            noteDrafts.Remove(f.Id);
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "No se pudo guardar la nota de la recomendación");
+        }
+    }
+
+    private async Task DeleteNote(AiFinding f, AiFindingNote note)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"¿Borrar la nota del {note.CreatedAt:dd/MM/yyyy}?"))
+            return;
+        try
+        {
+            await Ai.DeleteNoteAsync(note.Id);
+            Update(f.Id, x => x.Notes.RemoveAll(n => n.Id == note.Id));
+        }
+        catch (Exception ex)
+        {
+            ErrorHub.Report(ex, "No se pudo borrar la nota de la recomendación");
+        }
+    }
+
+    // The same recommendation can be on screen twice (its card and its follow-up row, loaded
+    // apart): both change together. A follow-up row keeps its place until the list is loaded
+    // again, so it does not jump or vanish while it is being edited.
+    private void Update(int findingId, Action<AiFinding> change)
+    {
+        var copies = (current?.Findings ?? [])
+            .Concat(followUp.Select(i => i.Finding))
+            .Where(f => f.Id == findingId)
+            .Distinct<AiFinding>(ReferenceEqualityComparer.Instance);
+        foreach (var f in copies)
+            change(f);
+        followUp = followUp.Select(i => i.Finding.Id == findingId ? new AiFollowUpItem(i.Finding, i.AnalysisAt) : i).ToList();
+    }
+
+    private static bool IsFollowed(AiFinding f) => f.Feedback != AiFindingFeedback.None || f.Notes.Count > 0;
+
+    private static string NotesCount(AiFinding f) => f.Notes.Count switch
+    {
+        0 => "",
+        1 => " · 1 nota",
+        var n => $" · {n} notas"
+    };
+
+    private static bool Matches(AiFollowUpItem item, FollowUpFilter filter) => filter switch
+    {
+        FollowUpFilter.Done => item.Finding.Feedback == AiFindingFeedback.Done,
+        FollowUpFilter.Useful => item.Finding.Feedback == AiFindingFeedback.Useful,
+        FollowUpFilter.NotUseful => item.Finding.Feedback == AiFindingFeedback.NotUseful,
+        FollowUpFilter.WithNotes => item.Finding.Notes.Count > 0,
+        _ => true
+    };
+
+    private static string FollowUpFilterName(FollowUpFilter filter) => filter switch
+    {
+        FollowUpFilter.Done => "Hechas",
+        FollowUpFilter.Useful => "Me sirvieron",
+        FollowUpFilter.NotUseful => "No me sirvieron",
+        FollowUpFilter.WithNotes => "Con notas",
+        _ => "Todas"
+    };
+
+    // A speech bubble, for the notes.
+    private static readonly RenderFragment NoteIcon =
+        @<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>;
+
+    private static readonly RenderFragment TrashIcon =
+        @<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18" />
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+            <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        </svg>;
+
+    // The whole recommendation, to talk it over with someone: like sharing products (§6.2.1), it
+    // opens WhatsApp (the app, or WhatsApp Web) with the text ready and also copies it. Anyone who
+    // sees the analysis can share it; nothing is recorded.
+    private async Task ShareRecommendation(AiAnalysis analysis, AiFinding f)
+    {
+        var text = AiRecommendationShare.Text(analysis, f);
+        var copied = await JsClipboard.TryCopyAsync(JS, text);
+
+        var alsoCopied = copied ? " También quedó copiada." : string.Empty;
+        switch (await WhatsApp.TryOpenAsync(text))
+        {
+            case WhatsAppTarget.NoAnswer:
+                AppNotices.Raise("WhatsApp no respondió",
+                    copied ? "Puede abrirse en un momento. Si no, la recomendación quedó copiada: pegala en el chat."
+                           : "Puede abrirse en un momento. Si no, probá de nuevo.", isWarning: true);
+                break;
+            case WhatsAppTarget.App:
+                AppNotices.Raise("Recomendación lista en WhatsApp", "Elegí el chat." + alsoCopied);
+                break;
+            case WhatsAppTarget.Web:
+                AppNotices.Raise("Recomendación lista en WhatsApp Web", "Elegí el chat en el navegador." + alsoCopied);
+                break;
+            default:
+                AppNotices.Raise(copied ? "Recomendación copiada" : "No se pudo compartir",
+                    copied ? "No se pudo abrir WhatsApp: pegala en el chat." : "No se pudo abrir WhatsApp ni copiar la recomendación.",
+                    isWarning: true);
+                break;
+        }
+    }
+
+    // The usual share icon: three dots joined.
+    private static readonly RenderFragment ShareIcon =
+        @<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="18" cy="5" r="3" />
+            <circle cx="6" cy="12" r="3" />
+            <circle cx="18" cy="19" r="3" />
+            <path d="m8.59 13.51 6.83 3.98" />
+            <path d="m15.41 6.51-6.82 3.98" />
+        </svg>;
+
+    private static string FeedbackTitle(AiFindingFeedback option) => option switch
+    {
+        AiFindingFeedback.Useful => "Me sirvió",
+        AiFindingFeedback.NotUseful => "No me sirvió",
+        _ => "Ya la hice"
+    };
+
+    private static RenderFragment FeedbackIcon(AiFindingFeedback option) =>
+        @<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            @if (option == AiFindingFeedback.Done)
+            {
+                <path d="M20 6 9 17l-5-5" />
+            }
+            else
+            {
+                <g transform="@(option == AiFindingFeedback.NotUseful ? "rotate(180 12 12)" : null)">
+                    <path d="M7 10v12" />
+                    <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+                </g>
+            }
+        </svg>;
+
+    private static string StatusText(AiAnalysisStatus status) => status switch
+    {
+        AiAnalysisStatus.Succeeded => "Listo",
+        AiAnalysisStatus.Failed => "Error",
+        AiAnalysisStatus.Cancelled => "Cancelado",
+        _ => "En curso"
+    };
+
+    private static string PriorityClass(string priority) => priority switch
+    {
+        "Alta" => "high",
+        "Baja" => "low",
+        _ => "medium"
+    };
+
+    public void Dispose()
+    {
+        disposed = true;
+        Ai.Changed -= OnServiceChanged;
+    }
+}

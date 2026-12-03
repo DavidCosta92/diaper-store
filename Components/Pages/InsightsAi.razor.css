@@ -1,0 +1,541 @@
+/* Same frame as the Numbers tab (Insights.razor.css): scoped styles do not cross components. */
+.insights-container {
+    padding: 20px;
+}
+
+.insights-filters,
+.insights-section {
+    border: 1px solid #ddd;
+    padding: 20px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+    background-color: #f9f9f9;
+}
+
+.section-title {
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.ai-subtitle {
+    margin-top: -6px;
+}
+
+.ai-summary {
+    font-size: 1.05rem;
+    line-height: 1.5;
+}
+
+.ai-block-title {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 12px 0 10px;
+}
+
+/* A recommendation: a card with the priority color on the left. Folded it shows the priority,
+   the title and what to do; open, also the category, the detail and the evidence. */
+.ai-rec {
+    background-color: #fff;
+    border: 1px solid #e3e3e3;
+    border-left: 5px solid #aaa;
+    border-radius: 6px;
+    padding: 8px 10px 10px 12px;
+    margin-bottom: 8px;
+}
+
+.ai-priority-high {
+    border-left-color: #c85a52;
+}
+
+.ai-priority-medium {
+    border-left-color: var(--carinitos-yellow);
+}
+
+.ai-priority-low {
+    border-left-color: var(--carinitos-teal);
+}
+
+.ai-rec-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* The priority, the title and the arrow open or fold the card. */
+.ai-rec-toggle {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: none;
+    border: 0;
+    padding: 2px 0;
+    text-align: left;
+    color: inherit;
+    cursor: pointer;
+}
+
+.ai-rec-toggle:focus-visible {
+    outline: 2px solid var(--carinitos-purple);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.ai-rec-chevron {
+    margin-left: auto;
+    flex-shrink: 0;
+    color: #888;
+    transition: transform 0.15s ease;
+}
+
+.ai-rec-open .ai-rec-chevron {
+    transform: rotate(180deg);
+}
+
+.ai-badge {
+    display: inline-block;
+    flex-shrink: 0;
+    padding: 1px 8px;
+    border-radius: 10px;
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 600;
+    background-color: #888;
+}
+
+.ai-priority-high .ai-badge {
+    background-color: #c85a52;
+}
+
+.ai-priority-medium .ai-badge {
+    background-color: #c78f1c;
+}
+
+.ai-priority-low .ai-badge {
+    background-color: var(--carinitos-teal-dark);
+}
+
+.ai-rec-title {
+    font-weight: 600;
+}
+
+/* Folded: what to do, without its label. */
+.ai-rec-do {
+    font-size: 0.92rem;
+    margin-top: 4px;
+}
+
+.ai-rec-body {
+    margin-top: 6px;
+}
+
+.ai-rec-head {
+    font-size: 0.8rem;
+    color: #666;
+    margin-bottom: 4px;
+}
+
+.ai-rec-detail,
+.ai-rec-evidence,
+.ai-rec-action {
+    font-size: 0.92rem;
+    margin-bottom: 4px;
+}
+
+.ai-rec-evidence {
+    color: #555;
+}
+
+/* Opinion buttons: thumbs up, thumbs down and done, as icons of the same size. */
+.ai-rec-feedback {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.ai-fb,
+.ai-share {
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #d0d0d0;
+    border-radius: 6px;
+    background-color: #fff;
+    color: #6b7280;
+    padding: 0;
+}
+
+button.ai-fb:hover,
+.ai-share:hover {
+    background-color: #f3f4f6;
+    color: #1f2937;
+}
+
+.ai-fb.ai-fb-active {
+    color: #fff;
+}
+
+.ai-feedback-useful.ai-fb-active {
+    background-color: var(--carinitos-teal-dark);
+    border-color: var(--carinitos-teal-dark);
+}
+
+.ai-feedback-notuseful.ai-fb-active {
+    background-color: #c85a52;
+    border-color: #c85a52;
+}
+
+.ai-feedback-done.ai-fb-active {
+    background-color: var(--carinitos-purple-dark);
+    border-color: var(--carinitos-purple-dark);
+}
+
+/* Share the whole recommendation: looks like the opinion buttons, a little apart from them. */
+.ai-share {
+    flex-shrink: 0;
+    margin-left: 6px;
+}
+
+/* A card that is in the follow-up: a link to its row there (the notes are written there). */
+.ai-rec-followup-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 0.82rem;
+    color: var(--carinitos-purple-dark);
+}
+
+.ai-rec-followup-link:hover {
+    text-decoration: underline;
+}
+
+/* An open follow-up row: what it proposed, the opinion and the notes, oldest first, with the box
+   to add one. */
+.ai-notes {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed #ddd;
+}
+
+.ai-notes-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--carinitos-purple-dark);
+    margin-bottom: 6px;
+}
+
+.ai-note {
+    background-color: #f6f3fa;
+    border-radius: 6px;
+    padding: 6px 8px;
+    margin-bottom: 6px;
+}
+
+.ai-note-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.78rem;
+    color: #666;
+}
+
+.ai-note-text {
+    font-size: 0.92rem;
+    white-space: pre-line;
+}
+
+.ai-note-delete {
+    border: 0;
+    background: none;
+    color: #888;
+    padding: 2px 4px;
+    border-radius: 4px;
+    line-height: 1;
+}
+
+.ai-note-delete:hover {
+    color: #c85a52;
+    background-color: #fff;
+}
+
+.ai-note-hint {
+    font-size: 0.78rem;
+}
+
+.ai-note-add {
+    flex-shrink: 0;
+}
+
+/* The follow-up list. */
+.ai-followup-table td {
+    vertical-align: middle;
+}
+
+.ai-followup-open td {
+    background-color: #efe7f8 !important;
+}
+
+.ai-followup-detail td {
+    background-color: #fbf9fd !important;
+    padding: 10px 14px 12px;
+}
+
+.ai-followup-opinion-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.ai-followup-show {
+    margin-left: auto;
+}
+
+.ai-followup-title {
+    margin-left: 4px;
+}
+
+.ai-followup-opinion {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.9rem;
+}
+
+.ai-opinion-useful {
+    color: var(--carinitos-teal-dark);
+}
+
+.ai-opinion-notuseful {
+    color: #c85a52;
+}
+
+.ai-opinion-done {
+    color: var(--carinitos-purple-dark);
+}
+
+.ai-followup-note {
+    max-width: 360px;
+    font-size: 0.9rem;
+}
+
+.ai-followup-note-text {
+    margin-left: 4px;
+}
+
+.ai-warnings {
+    margin-bottom: 0;
+}
+
+.ai-history-table .clickable {
+    cursor: pointer;
+}
+
+.ai-selected td {
+    background-color: #e6f4f3;
+}
+
+.ai-row-failed td {
+    color: #a33;
+}
+
+/* Summary tiles of an analysis: big number, label and its breakdown (same look as the
+   Numbers tab cards). */
+.ai-tile {
+    border-radius: 8px;
+    padding: 12px 14px;
+    color: #fff;
+    height: 100%;
+}
+
+.ai-tile-label {
+    font-size: 0.78rem;
+    opacity: 0.92;
+}
+
+.ai-tile-value {
+    font-size: 1.8rem;
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.ai-tile-note {
+    font-size: 0.8rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+}
+
+.ai-tile-part {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.ai-tile-recs {
+    background: linear-gradient(135deg, var(--carinitos-purple), var(--carinitos-purple-dark));
+}
+
+.ai-tile-trends {
+    background: linear-gradient(135deg, var(--carinitos-teal), var(--carinitos-teal-dark));
+}
+
+.ai-tile-apply {
+    background: linear-gradient(135deg, var(--carinitos-pink), var(--carinitos-pink-dark));
+}
+
+/* Priority dot next to its count (the word says it too, color is not alone). */
+.ai-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 1.5px solid #fff;
+    display: inline-block;
+}
+
+.ai-dot-high {
+    background-color: #c85a52;
+}
+
+.ai-dot-medium {
+    background-color: #f3b62e;
+}
+
+.ai-dot-low {
+    background-color: #a8e0dc;
+}
+
+/* Trends chart, with its legend underneath: each trend's color and name, a button that adds
+   it to the chart or takes it out. */
+.ai-chart {
+    background-color: #fff;
+    border: 1px solid #e3e3e3;
+    border-radius: 8px;
+    padding: 12px 14px;
+}
+
+.ai-chart-title {
+    margin-bottom: 6px;
+}
+
+.ai-chart-svg ::deep svg {
+    width: 100%;
+    max-width: 820px;
+    height: auto;
+    display: block;
+}
+
+.ai-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin-top: 8px;
+}
+
+.ai-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid #d0d0d0;
+    border-radius: 16px;
+    background-color: #fff;
+    color: #6b7280;
+    padding: 3px 12px 3px 10px;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.ai-legend-item:hover {
+    background-color: #f6f3fa;
+}
+
+.ai-legend-item.ai-legend-on {
+    color: #1f2937;
+    border-color: #b9a6d3;
+    background-color: #f6f3fa;
+    font-weight: 600;
+}
+
+/* A short line with a dot in the trend's color; hollow and gray when it is not shown. */
+.ai-legend-swatch {
+    position: relative;
+    display: inline-block;
+    width: 22px;
+    height: 10px;
+    flex-shrink: 0;
+}
+
+.ai-legend-swatch::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 4px;
+    height: 2px;
+    background-color: var(--line-color);
+}
+
+.ai-legend-swatch::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background-color: var(--line-color);
+    border: 2px solid #fff;
+    box-sizing: border-box;
+}
+
+.ai-legend-item:not(.ai-legend-on) .ai-legend-swatch::before,
+.ai-swatch-off::before {
+    background-color: #c4c7cc;
+}
+
+.ai-legend-item:not(.ai-legend-on) .ai-legend-swatch::after,
+.ai-swatch-off::after {
+    background-color: #fff;
+    border-color: #c4c7cc;
+}
+
+.ai-trend-row.ai-trend-charted {
+    cursor: pointer;
+}
+
+.ai-trend-selected td {
+    background-color: #efe7f8 !important;
+    font-weight: 600;
+}
+
+/* The closing "what to apply" box. */
+.ai-apply {
+    background-color: #f3edf9;
+    border: 1px solid var(--carinitos-purple);
+    border-radius: 8px;
+    padding: 14px 18px;
+}
+
+.ai-apply li {
+    font-size: 1.02rem;
+    margin-bottom: 4px;
+}
+
+.ai-json {
+    max-height: 65vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    font-size: 0.8rem;
+    background-color: #f6f6f6;
+    padding: 10px;
+    border-radius: 6px;
+    margin: 0;
+}
