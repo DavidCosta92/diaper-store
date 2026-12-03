@@ -113,7 +113,24 @@ internal static class Program
             services.AddScoped<TodoService>();
             services.AddScoped<ExpenseService>();
             services.AddScoped<StockCountService>();
+            services.AddSingleton<StockSnapshotService>();
+            services.AddSingleton<InsightsService>();
+
+            // AI analysis of Insights: the accounts of AiProviders, each through its connector
+            // (AiProviders). Off while no model has a key. The log never shows the keys.
+            var ai = config.ResolveAi();
+            Logger.Info($"AI analysis: {(ai.IsConfigured ? "on" : "off (no provider with a key)")}, " +
+                        $"providers available: {string.Join(", ", AiProviders.Names)}, {ai}");
+            services.AddSingleton(ai);
+            services.AddSingleton(sp => new AiAnalysisService(
+                sp.GetRequiredService<IDbContextFactory<PanialContext>>(),
+                sp.GetRequiredService<InsightsService>(),
+                sp.GetRequiredService<AuditService>(),
+                sp.GetRequiredService<AppAuthenticationStateProvider>(),
+                ai));
+
             services.AddScoped<UnsavedGuard>();
+            services.AddSingleton<SimpleMode>();
             services.AddScoped<ImageViewer>();
             services.AddSingleton(new DistributorOptions(config.ResolveScraperPath()));
             services.AddSingleton<DistributorService>();
@@ -188,6 +205,21 @@ internal static class Program
                 catch (Exception ex)
                 {
                     ErrorHub.Report(ex, "No se pudo limpiar la bitácora");
+                }
+
+                // Today's stock photo, for the Insights history (MainForm keeps checking).
+                scope.ServiceProvider.GetRequiredService<StockSnapshotService>()
+                    .RunIfDueAsync().GetAwaiter().GetResult();
+
+                // An AI analysis left "running" means the app closed while it waited.
+                try
+                {
+                    scope.ServiceProvider.GetRequiredService<AiAnalysisService>()
+                        .RecoverInterruptedAsync().GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    ErrorHub.Report(ex, "No se pudieron revisar los análisis con IA interrumpidos");
                 }
 
                 audit.LogAsync(AuditCategory.System, "Inicio", "Se inició la aplicación").GetAwaiter().GetResult();

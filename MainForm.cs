@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebView.WindowsForms;
 using Microsoft.Web.WebView2.Core;
 using panialera.Components;
+using panialera.Services;
 
 namespace panialera;
 
@@ -78,9 +79,16 @@ public class MainForm : Form
         // Daily backup (from the configured hour). Checked every 5 minutes and once at
         // startup (in case the app is opened after that hour).
         BackupService.RunIfDue(_dbPath, _backupDir, _backupHour, _backupKeepCount, _backupWeekdaysOnly);
+        // The same timer takes the daily stock photo when a new day starts with the app open
+        // (the startup one is taken in Program).
+        var snapshots = (StockSnapshotService?)services.GetService(typeof(StockSnapshotService));
         _backupTimer = new System.Windows.Forms.Timer { Interval = 300_000 };
-        _backupTimer.Tick += (_, _) =>
+        _backupTimer.Tick += async (_, _) =>
+        {
             BackupService.RunIfDue(_dbPath, _backupDir, _backupHour, _backupKeepCount, _backupWeekdaysOnly);
+            if (snapshots != null)
+                await snapshots.RunIfDueAsync();
+        };
         _backupTimer.Start();
     }
 
