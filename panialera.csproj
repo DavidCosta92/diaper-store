@@ -26,6 +26,13 @@
     <None Remove="appsettings*.json" />
   </ItemGroup>
 
+  <!-- Every publish starts from an empty folder. Publishing over an old one only copies newer
+       files, so an older dependency could stay behind (in 1.16, System.Text.Json 9 stayed where
+       10 was needed and the app hung on "Cargando..."). -->
+  <Target Name="EmptyPublishFolderFirst" BeforeTargets="PrepareForPublish">
+    <RemoveDir Directories="$(PublishDir)" />
+  </Target>
+
   <!-- Distributor sync: the already published Scrapper.exe (and its private settings file)
        is copied to the "scrapper" subfolder, where the app looks for it, on build and publish.
        Publish it first: dotnet publish ..\Scrapper -c Release -o ..\Scrapper\publish -->
@@ -61,6 +68,8 @@
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.0" />
     <PackageReference Include="QuestPDF" Version="2026.9.1" />
+    <!-- AI analysis of Insights (official SDK of the provider in use). -->
+    <PackageReference Include="Anthropic" Version="13.13.0" />
   </ItemGroup>
 
 </Project>

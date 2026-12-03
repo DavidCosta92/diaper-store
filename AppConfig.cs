@@ -1,6 +1,60 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace panialera;
+
+// An account with an AI provider, as written in appsettings.json (AiProviders). Its models are
+// read from the provider and chosen on screen.
+public sealed class AiProviderConfig
+{
+    // Which connector talks to it (one of AiProviders.Names). E.g. "Claude".
+    public string? Provider { get; set; }
+
+    // The provider's API key. A secret: do not share it (it is never written to the logs).
+    public string? ApiKey { get; set; }
+
+    // Optional: another address for the provider's API (own endpoint or proxy).
+    public string? BaseUrl { get; set; }
+}
+
+// Price of a model in US dollars per million tokens, to estimate each analysis and the monthly
+// cap (appsettings.json, AiPrices). A model without one is estimated high (10 / 50).
+public sealed class AiPriceConfig
+{
+    // The model id as the provider lists it. E.g. "claude-opus-5-5".
+    public string? Model { get; set; }
+    public decimal? InputUsdPerMTok { get; set; }
+    public decimal? OutputUsdPerMTok { get; set; }
+}
+
+// A model as versions 1.16 and 1.17 wrote it in appsettings.json (AiModels). Only read, to move
+// its key to AiProviders and its prices to AiPrices.
+public sealed class AiModelConfig
+{
+    // Name shown on screen, to choose it. E.g. "Claude Opus 5.5".
+    public string? Name { get; set; }
+
+    // Which connector talks to it (one of AiProviders.Names). E.g. "Claude".
+    public string? Provider { get; set; }
+
+    // The model id as the provider calls it.
+    public string? Model { get; set; }
+
+    // The provider's API key. A secret: do not share it (it is never written to the logs).
+    public string? ApiKey { get; set; }
+
+    // Optional: another address for the provider's API (own endpoint or proxy).
+    public string? BaseUrl { get; set; }
+
+    // Optional: how much the model reasons, if the provider supports it (low, medium, high,
+    // xhigh or max). Empty = the provider's default.
+    public string? Effort { get; set; }
+
+    // Prices in US dollars per million tokens, to estimate each analysis and the monthly cap.
+    // Missing = estimated high (10 / 50) to err on the safe side.
+    public decimal? InputUsdPerMTok { get; set; }
+    public decimal? OutputUsdPerMTok { get; set; }
+}
 
 // User-editable settings, in a single appsettings.json next to the .exe.
 // Every adjustable setting of the app lives here.
@@ -43,6 +97,41 @@ public class AppConfig
     // Area code assumed for customer phones written without one (to compare numbers and open
     // WhatsApp). Default 264. The phone app takes it from the database.
     public string? DefaultAreaCode { get; set; }
+
+    // AI analysis of the Insights numbers: the provider accounts (provider and key). Their models
+    // are read from each provider and chosen on screen. Accounts without a key are ignored; with
+    // none, the feature is off. The first run writes the initial provider without a key.
+    public List<AiProviderConfig>? AiProviders { get; set; }
+
+    // Model id proposed when no analysis was made yet. E.g. "claude-opus-5-5". After that, the
+    // screen proposes the model of the last analysis.
+    public string? AiDefaultModel { get; set; }
+
+    // How much the model reasons, for the models that take it: low, medium, high, xhigh or max.
+    // Empty = the provider's default. Default high.
+    public string? AiEffort { get; set; }
+
+    // Seconds to wait for the answer, retries included. Minimum 30. Default 300.
+    public int? AiTimeoutSeconds { get; set; }
+
+    // Monthly spending cap in US dollars, estimated from the tokens used, for all the models
+    // together. 0 or negative = no cap. Default 10.
+    public decimal? AiMonthlyLimitUsd { get; set; }
+
+    // Prices per model (see AiPriceConfig). The first run writes the providers' list prices.
+    public List<AiPriceConfig>? AiPrices { get; set; }
+
+    // Formats of earlier versions. Only read, to move them to the ones above.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<AiModelConfig>? AiModels { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AiApiKey { get; set; }
+
+    private const string DefaultAiEffort = "high";
+    private const int MinAiTimeoutSeconds = 30;
+    private const int DefaultAiTimeoutSeconds = 300;
+    private const decimal DefaultAiMonthlyLimitUsd = 10m;
 
     private const int MinEventLogPollSeconds = 15;
     private const int DefaultEventLogPollSeconds = 45;
@@ -106,6 +195,7 @@ public class AppConfig
                 EventLogPollSeconds = DefaultEventLogPollSeconds,
                 DefaultAreaCode = panialera.Services.PhoneNumbers.DefaultAreaCode
             };
+            created.FillDefaults();
             created.Save();
             Logger.Info($"appsettings.json created at {ConfigFilePath}");
             return created;
@@ -133,6 +223,86 @@ public class AppConfig
         AuditRetentionDays ??= DefaultAuditRetentionDays;
         EventLogPollSeconds ??= DefaultEventLogPollSeconds;
         DefaultAreaCode ??= panialera.Services.PhoneNumbers.DefaultAreaCode;
+        AiTimeoutSeconds ??= DefaultAiTimeoutSeconds;
+        AiMonthlyLimitUsd ??= DefaultAiMonthlyLimitUsd;
+        AiPrices ??= panialera.Services.AiProviders.KnownPrices
+            .Select(p => new AiPriceConfig { Model = p.Model, InputUsdPerMTok = p.InputUsdPerMTok, OutputUsdPerMTok = p.OutputUsdPerMTok })
+            .ToList();
+        MoveAiModels();
+        AiProviders ??= [panialera.Services.AiProviders.InitialAccount()];
+        AiEffort ??= DefaultAiEffort;
+
+        // A key written in the first AI format goes to the first account that has none.
+        if (!string.IsNullOrWhiteSpace(AiApiKey))
+        {
+            var target = AiProviders.FirstOrDefault(a => a != null && string.IsNullOrWhiteSpace(a.ApiKey));
+            if (target != null)
+                target.ApiKey = AiApiKey.Trim();
+            AiApiKey = null;
+        }
+    }
+
+    // Versions 1.16 and 1.17 configured models (AiModels): each one's provider and key become an
+    // account, its prices replace the listed ones for that model, the default model (named by
+    // its Name) becomes its id and its effort the general one. Then AiModels leaves the file.
+    private void MoveAiModels()
+    {
+        if (AiModels == null)
+            return;
+
+        var models = AiModels.Where(m => m != null && !string.IsNullOrWhiteSpace(m.Provider)).ToList();
+        var accounts = AiProviders ??= [];
+        foreach (var m in models)
+        {
+            var provider = m.Provider!.Trim();
+            var account = accounts.FirstOrDefault(a => string.Equals(a.Provider?.Trim(), provider, StringComparison.OrdinalIgnoreCase));
+            if (account == null)
+                accounts.Add(new AiProviderConfig { Provider = provider, ApiKey = m.ApiKey?.Trim(), BaseUrl = m.BaseUrl?.Trim() });
+            else if (string.IsNullOrWhiteSpace(account.ApiKey) && !string.IsNullOrWhiteSpace(m.ApiKey))
+            {
+                account.ApiKey = m.ApiKey.Trim();
+                account.BaseUrl ??= m.BaseUrl?.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(m.Model) && (m.InputUsdPerMTok ?? 0) > 0 && (m.OutputUsdPerMTok ?? 0) > 0)
+            {
+                var id = m.Model.Trim();
+                AiPrices!.RemoveAll(p => string.Equals(p.Model?.Trim(), id, StringComparison.OrdinalIgnoreCase));
+                AiPrices.Add(new AiPriceConfig { Model = id, InputUsdPerMTok = m.InputUsdPerMTok, OutputUsdPerMTok = m.OutputUsdPerMTok });
+            }
+        }
+
+        var chosen = models.FirstOrDefault(m => string.Equals(m.Name?.Trim(), AiDefaultModel?.Trim(), StringComparison.OrdinalIgnoreCase))
+                     ?? models.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m.ApiKey))
+                     ?? models.FirstOrDefault();
+        if (chosen?.Model is { Length: > 0 } model)
+            AiDefaultModel = model.Trim();
+        AiEffort ??= panialera.Services.AiProfile.NormalizeEffort(chosen?.Effort);
+        AiModels = null;
+    }
+
+    // Effective AI settings: trimmed values, known effort, prices not negative, minimum timeout.
+    // Without AiProviders (never loaded from a file), the initial provider without a key.
+    public panialera.Services.AiSettings ResolveAi()
+    {
+        static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+        var accounts = (AiProviders ?? [panialera.Services.AiProviders.InitialAccount()])
+            .Where(a => a != null && Clean(a.Provider) != null)
+            .Select(a => new panialera.Services.AiAccount(Clean(a.Provider)!, Clean(a.ApiKey), Clean(a.BaseUrl)))
+            .ToList();
+        var prices = (AiPrices ?? [])
+            .Where(p => p != null && Clean(p.Model) != null)
+            .Select(p => new panialera.Services.AiPrice(Clean(p.Model)!, Math.Max(0, p.InputUsdPerMTok ?? 0), Math.Max(0, p.OutputUsdPerMTok ?? 0)))
+            .ToList();
+
+        return new panialera.Services.AiSettings(
+            accounts,
+            prices,
+            Clean(AiDefaultModel),
+            panialera.Services.AiProfile.NormalizeEffort(AiEffort ?? DefaultAiEffort),
+            TimeSpan.FromSeconds(Math.Max(MinAiTimeoutSeconds, AiTimeoutSeconds ?? DefaultAiTimeoutSeconds)),
+            AiMonthlyLimitUsd ?? DefaultAiMonthlyLimitUsd);
     }
 
     // Only digits, without the leading 0; the default if it is empty.
